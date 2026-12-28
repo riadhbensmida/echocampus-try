@@ -9,7 +9,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -1439,3 +1439,78 @@ class ParticipationTests(CampusIssuesBaseTestCase):
         fb, created = submit_feedback(issue_id=closed.pk, user=self.student, rating=4)
         self.assertTrue(created)
         self.assertEqual(fb.rating, 4)
+
+
+class SeedDemoAndErrorPagesTests(TestCase):
+    @override_settings(DEBUG=False)
+    def test_seed_demo_refuses_when_debug_is_false(self):
+        with self.assertRaises(CommandError):
+            call_command("seed_demo", stdout=StringIO())
+
+    @override_settings(DEBUG=True)
+    def test_seed_demo_is_idempotent_and_covers_all_roles_statuses_and_features(self):
+        call_command("seed_demo", stdout=StringIO())
+        roles = set(User.objects.values_list("role", flat=True))
+        self.assertEqual(
+            roles,
+            {
+                User.Role.SUPERADMIN,
+                User.Role.STAFF,
+                User.Role.CLUB_MANAGER,
+                User.Role.STUDENT,
+            },
+        )
+        statuses = set(Issue.objects.values_list("status", flat=True))
+        self.assertEqual(statuses, {choice.value for choice in Issue.Status})
+        self.assertTrue(Issue.objects.filter(duplicate_of__isnull=False).exists())
+        self.assertTrue(IssueSupport.objects.exists())
+        self.assertTrue(IssueComment.objects.exists())
+        self.assertTrue(Feedback.objects.exists())
+        self.assertTrue(IssueHistory.objects.filter(actor__isnull=True).exists())
+
+        counts_after_first = (
+            User.objects.count(),
+            Category.objects.count(),
+            Location.objects.count(),
+            Issue.objects.count(),
+            IssueHistory.objects.count(),
+            IssueSupport.objects.count(),
+            IssueComment.objects.count(),
+            Feedback.objects.count(),
+            Notification.objects.count(),
+        )
+
+        # Second run changes nothing
+        call_command("seed_demo", stdout=StringIO())
+        counts_after_second = (
+            User.objects.count(),
+            Category.objects.count(),
+            Location.objects.count(),
+            Issue.objects.count(),
+            IssueHistory.objects.count(),
+            IssueSupport.objects.count(),
+            IssueComment.objects.count(),
+            Feedback.objects.count(),
+            Notification.objects.count(),
+        )
+        self.assertEqual(counts_after_first, counts_after_second)
+
+    @override_settings(DEBUG=False, ALLOWED_HOSTS=["testserver"])
+    def test_custom_french_403_and_404_pages_render(self):
+        resp_404 = self.client.get("/page-inexistante/")
+        self.assertEqual(resp_404.status_code, 404)
+        self.assertTemplateUsed(resp_404, "404.html")
+        self.assertContains(resp_404, "Page introuvable", status_code=404)
+
+        staff = User.objects.create_user(
+            email="errstaff@univ.example",
+            password="StrongPassword123!",
+            first_name="Staff",
+            last_name="Err",
+            role=User.Role.STAFF,
+        )
+        self.client.force_login(staff)
+        resp_403 = self.client.get(reverse("campus_issues:create"))
+        self.assertEqual(resp_403.status_code, 403)
+        self.assertTemplateUsed(resp_403, "403.html")
+        self.assertContains(resp_403, "Accès refusé", status_code=403)
