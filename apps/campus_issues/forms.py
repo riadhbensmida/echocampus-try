@@ -63,3 +63,86 @@ class IssueFilterForm(BootstrapFormMixin, forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._apply_bootstrap_classes()
+
+
+class ValidateIssueForm(BootstrapFormMixin, forms.Form):
+    gravity = forms.TypedChoiceField(
+        label="Gravité confirmée",
+        choices=Issue.Gravity.choices,
+        coerce=int,
+    )
+    comment = forms.CharField(
+        label="Commentaire (optionnel)",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+    def __init__(self, *args, issue=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if issue is not None:
+            self.fields["gravity"].initial = issue.gravity
+        self._apply_bootstrap_classes()
+
+
+class RejectIssueForm(BootstrapFormMixin, forms.Form):
+    comment = forms.CharField(
+        label="Motif du rejet",
+        required=True,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    is_abusive = forms.BooleanField(
+        label="Signalement abusif (-10 points)",
+        required=False,
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._apply_bootstrap_classes()
+
+
+class DuplicateIssueForm(BootstrapFormMixin, forms.Form):
+    duplicate_of = forms.ModelChoiceField(
+        label="Signalement d'origine",
+        required=True,
+        queryset=Issue.objects.none(),
+        empty_label="Choisir le signalement d'origine",
+    )
+    comment = forms.CharField(
+        label="Commentaire (optionnel)",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+    def __init__(self, *args, issue=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Issue.objects.exclude(
+            status__in=(Issue.Status.REJECTED, Issue.Status.DUPLICATE)
+        ).order_by("-created_at")
+        if issue is not None:
+            qs = qs.exclude(pk=issue.pk)
+        self.fields["duplicate_of"].queryset = qs
+        self._apply_bootstrap_classes()
+
+
+class SimpleTransitionForm(BootstrapFormMixin, forms.Form):
+    comment = forms.CharField(
+        label="Commentaire (optionnel)",
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._apply_bootstrap_classes()
+
+
+class ReopenIssueForm(BootstrapFormMixin, forms.Form):
+    comment = forms.CharField(
+        label="Motif de la réouverture",
+        required=True,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._apply_bootstrap_classes()

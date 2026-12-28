@@ -2,15 +2,26 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
 from apps.accounts.permissions import STUDENT_ROLES, role_required
 
-from .forms import IssueCreateForm, IssueFilterForm
+from .forms import (
+    DuplicateIssueForm,
+    IssueCreateForm,
+    IssueFilterForm,
+    RejectIssueForm,
+    ReopenIssueForm,
+    SimpleTransitionForm,
+    ValidateIssueForm,
+)
 from .models import Issue
 from .permissions import can_create_issue
-from .services import create_issue
+from .services import create_issue, get_available_transitions, transition_issue
 
 
 @login_required
@@ -80,14 +91,125 @@ def issue_detail_view(request, pk):
             "category",
             "location",
             "duplicate_of",
-        ).prefetch_related("history__actor"),
+        ).prefetch_related("history__actor", "duplicates"),
         pk=pk,
     )
-    return render(
-        request,
-        "campus_issues/issue_detail.html",
-        {
-            "issue": issue,
-            "history_entries": issue.history.all(),
-        },
+    duplicate_issues = list(issue.duplicates.all())
+    available = get_available_transitions(
+        request.user,
+        issue,
+        has_duplicates=bool(duplicate_issues),
     )
+
+    context = {
+        "issue": issue,
+        "history_entries": issue.history.all(),
+        "duplicate_issues": duplicate_issues,
+        "can_validate": Issue.Status.VALIDATED in available,
+        "can_reject": Issue.Status.REJECTED in available,
+        "can_mark_duplicate": Issue.Status.DUPLICATE in available,
+        "can_start": (
+            issue.status == Issue.Status.VALIDATED
+            and Issue.Status.IN_PROGRESS in available
+        ),
+        "can_resolve": Issue.Status.RESOLVED in available,
+        "can_close": Issue.Status.CLOSED in available,
+        "can_reopen": (
+            issue.status == Issue.Status.RESOLVED
+            and Issue.Status.IN_PROGRESS in available
+        ),
+    }
+
+    if context["can_validate"]:
+        context["validate_form"] = ValidateIssueForm(issue=issue, prefix="validate")
+    if context["can_reject"]:
+        context["reject_form"] = RejectIssueForm(prefix="reject")
+    if context["can_mark_duplicate"]:
+        context["duplicate_form"] = DuplicateIssueForm(issue=issue, prefix="dup")
+    if context["can_start"] or context["can_resolve"] or context["can_close"]:
+        context["simple_transition_form"] = SimpleTransitionForm(prefix="step")
+    if context["can_reopen"]:
+        context["reopen_form"] = ReopenIssueForm(prefix="reopen")
+
+    return render(request, "campus_issues/issue_detail.html", context)
+
+
+@login_required
+@require_POST
+def issue_transition_view(request, pk):
+    new_status = request.POST.get("new_status", "")
+    comment = request.POST.get("comment", "")
+    raw_gravity = request.POST.get("gravity")
+    raw_duplicate_of = request.POST.get("duplicate_of")
+    is_abusive = request.POST.get("is_abusive") in ("on", "true", "1", "yes")
+
+    # Support prefixed forms rendered on the detail page
+    for prefix in ("validate", "reject", "dup", "step", "reopen"):
+        if f"{prefix}-comment" in request.POST and not comment:
+            comment = request.POST.get(f"{prefix}-comment", "")
+        if f"{prefix}-gravity" in request.POST and raw_gravity in (None, ""):
+            raw_gravity = request.POST.get(f"{prefix}-gravity")
+        if f"{prefix}-duplicate_of" in request.POST and raw_duplicate_of in (None, ""):
+            raw_duplicate_of = request.POST.get(f"{prefix}-duplicate_of")
+        if f"{prefix}-is_abusive" in request.POST:
+            is_abusive = request.POST.get(f"{prefix}-is_abusive") in (
+                "on",
+                "true",
+                "1",
+                "yes",
+            )
+
+    gravity = raw_gravity if raw_gravity not in (None, "") else None
+    duplicate_of_id = None
+    if raw_duplicate_of not in (None, ""):
+        try:
+            duplicate_of_id = int(raw_duplicate_of)
+        except (TypeError, ValueError):
+            messages.error(request, "Signalement cible invalide.")
+            return redirect("campus_issues:detail", pk=pk)
+
+    try:
+        issue = transition_issue(
+            issue_id=pk,
+            new_status=new_status,
+            actor=request.user,
+            comment=comment,
+            gravity=gravity,
+            is_abusive=is_abusive,
+            duplicate_of_id=duplicate_of_id,
+        )
+    except Issue.DoesNotExist as exc:
+        raise Http404("Signalement introuvable.") from exc
+    except ValidationError as exc:
+        for msg in exc.messages:
+            messages.error(request, msg)
+        return redirect("campus_issues:detail", pk=pk)
+
+    messages.success(
+        request,
+        f"Statut mis à jour : {issue.get_status_display()}.",
+    )
+    return redirect("campus_issues:detail", pk=pk)
+
+
+@login_required
+@require_POST
+def issue_reopen_view(request, pk):
+    comment = request.POST.get("comment") or request.POST.get("reopen-comment", "")
+    try:
+        transition_issue(
+            issue_id=pk,
+            new_status=Issue.Status.IN_PROGRESS,
+            actor=request.user,
+            comment=comment,
+            expected_from_status=Issue.Status.RESOLVED,
+        )
+    except Issue.DoesNotExist as exc:
+        raise Http404("Signalement introuvable.") from exc
+    except ValidationError as exc:
+        for msg in exc.messages:
+            messages.error(request, msg)
+        return redirect("campus_issues:detail", pk=pk)
+
+    messages.success(request, "Le signalement a été rouvert.")
+    return redirect("campus_issues:detail", pk=pk)
