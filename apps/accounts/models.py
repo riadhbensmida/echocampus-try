@@ -1,6 +1,10 @@
+from django.conf import settings
 from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
 from django.db import models
+
+from .validators import validate_internal_link
 
 
 class UserManager(BaseUserManager):
@@ -106,12 +110,69 @@ class User(AbstractUser):
     def __str__(self):
         return self.get_full_name() or self.email
 
+    def _validate_role_superuser_consistency(self):
+        """Ensure is_superuser=True iff role=SUPERADMIN."""
+        if self.is_superuser and self.role != self.Role.SUPERADMIN:
+            raise ValidationError(
+                {"role": "Un superutilisateur doit avoir le rôle Super administrateur."}
+            )
+        if self.role == self.Role.SUPERADMIN and not self.is_superuser:
+            raise ValidationError(
+                {"role": "Le rôle Super administrateur est réservé aux superutilisateurs."}
+            )
+
     def clean(self):
         super().clean()
         if self.email:
             self.email = self.__class__.objects.normalize_email(self.email)
+        self._validate_role_superuser_consistency()
 
     def save(self, *args, **kwargs):
         if self.email:
             self.email = self.__class__.objects.normalize_email(self.email)
+        update_fields = kwargs.get("update_fields")
+        if (
+            update_fields is None
+            or "role" in update_fields
+            or "is_superuser" in update_fields
+        ):
+            self._validate_role_superuser_consistency()
         super().save(*args, **kwargs)
+
+
+class Notification(models.Model):
+    """In-app notification sent to a user."""
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+        verbose_name="destinataire",
+    )
+    message = models.TextField("message")
+    link = models.CharField(
+        "lien",
+        max_length=255,
+        blank=True,
+        validators=[validate_internal_link],
+    )
+    is_read = models.BooleanField("lue", default=False)
+    created_at = models.DateTimeField("créée le", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "notification"
+        verbose_name_plural = "notifications"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["recipient", "is_read", "-created_at"],
+                name="notif_recipient_read_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.recipient} — {self.message[:50]}"
+
+    def clean(self):
+        super().clean()
+        validate_internal_link(self.link)
