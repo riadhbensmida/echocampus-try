@@ -1,20 +1,37 @@
 """Business logic services for the campus_issues app."""
 
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Q
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.permissions import is_staff_role
 from apps.accounts.services import notify
 from apps.community.services import award_points
 
-from .models import Issue, IssueHistory
+from .models import Feedback, Issue, IssueComment, IssueHistory, IssueSupport
 from .permissions import (
+    FEEDBACK_STATUSES,
+    SUPPORTABLE_STATUSES,
     can_change_status,
+    can_comment_issue,
     can_create_issue,
     can_reopen_issue,
+    can_submit_feedback,
+    can_support_issue,
     is_close_window_reached,
     is_within_reopen_window,
+)
+
+FREQUENCY_WINDOW = timedelta(days=30)
+OPEN_STATUSES = (
+    Issue.Status.NEW,
+    Issue.Status.VALIDATED,
+    Issue.Status.IN_PROGRESS,
 )
 
 ALLOWED_TRANSITIONS = {
@@ -33,6 +50,178 @@ ALLOWED_TRANSITIONS = {
     Issue.Status.REJECTED: (),
     Issue.Status.DUPLICATE: (),
 }
+
+
+@dataclass(frozen=True)
+class PriorityInfo:
+    """Computed priority score breakdown for an issue (never stored in DB)."""
+
+    gravity_points: int
+    support_points: int
+    frequency_points: int
+    age_points: int
+    score: int
+    support_count: int
+    similar_count: int
+    full_days: int
+    level_code: str
+    level_label: str
+    delay_label: str
+    target_date: datetime
+    badge_class: str
+    forced_critical: bool
+
+
+def compute_issue_priority(
+    issue: Issue,
+    *,
+    support_count: int | None = None,
+    similar_count: int | None = None,
+    now: datetime | None = None,
+) -> PriorityInfo:
+    """Compute the explicit 0-100 priority score, level, and target date.
+
+    Formula:
+      - Gravity:   10 * gravity (10..40)
+      - Supports:  min(support_count, 30)
+      - Frequency: min(4 * R, 20), where R = other issues with same category
+                   AND location in the last 30 days, excluding REJECTED and
+                   including DUPLICATE.
+      - Age:       min(full days since creation, 10), stopped at resolved_at.
+    Gravity 4 is always Critique (48 h), regardless of score.
+    """
+    current_time = now or timezone.now()
+
+    if support_count is None:
+        support_count = issue.supports.count()
+
+    if similar_count is None:
+        cutoff_30d = current_time - FREQUENCY_WINDOW
+        similar_count = (
+            Issue.objects.filter(
+                category_id=issue.category_id,
+                location_id=issue.location_id,
+                created_at__gte=cutoff_30d,
+            )
+            .exclude(pk=issue.pk)
+            .exclude(status=Issue.Status.REJECTED)
+            .count()
+        )
+
+    end_time = issue.resolved_at or current_time
+    full_days = max(0, (end_time - issue.created_at).days)
+
+    gravity_points = 10 * issue.gravity
+    support_points = min(support_count, 30)
+    frequency_points = min(4 * similar_count, 20)
+    age_points = min(full_days, 10)
+    score = gravity_points + support_points + frequency_points + age_points
+
+    forced_critical = False
+    if issue.gravity == 4 or score >= 70:
+        level_code = "CRITICAL"
+        level_label = "Critique"
+        delay_label = "48 h"
+        delay = timedelta(hours=48)
+        badge_class = "bg-danger"
+        if issue.gravity == 4 and score < 70:
+            forced_critical = True
+    elif score >= 45:
+        level_code = "HIGH"
+        level_label = "Élevé"
+        delay_label = "5 jours"
+        delay = timedelta(days=5)
+        badge_class = "bg-warning text-dark"
+    elif score >= 25:
+        level_code = "MEDIUM"
+        level_label = "Moyen"
+        delay_label = "10 jours"
+        delay = timedelta(days=10)
+        badge_class = "bg-info text-dark"
+    else:
+        level_code = "LOW"
+        level_label = "Faible"
+        delay_label = "20 jours"
+        delay = timedelta(days=20)
+        badge_class = "bg-secondary"
+
+    return PriorityInfo(
+        gravity_points=gravity_points,
+        support_points=support_points,
+        frequency_points=frequency_points,
+        age_points=age_points,
+        score=score,
+        support_count=support_count,
+        similar_count=similar_count,
+        full_days=full_days,
+        level_code=level_code,
+        level_label=level_label,
+        delay_label=delay_label,
+        target_date=issue.created_at + delay,
+        badge_class=badge_class,
+        forced_critical=forced_critical,
+    )
+
+
+def attach_priorities(issues, *, now: datetime | None = None) -> list[Issue]:
+    """Attach .priority to each issue in constant SQL queries (no N+1).
+
+    Expects issues to optionally carry an annotated .support_count attribute.
+    Fetches all frequency counts R in a single aggregated query.
+    """
+    issue_list = list(issues)
+    if not issue_list:
+        return issue_list
+
+    current_time = now or timezone.now()
+    cutoff_30d = current_time - FREQUENCY_WINDOW
+
+    category_ids = {item.category_id for item in issue_list}
+    location_ids = {item.location_id for item in issue_list}
+
+    pair_totals = {
+        (row["category_id"], row["location_id"]): row["total"]
+        for row in (
+            Issue.objects.filter(
+                Q(category_id__in=category_ids) & Q(location_id__in=location_ids),
+                created_at__gte=cutoff_30d,
+            )
+            .exclude(status=Issue.Status.REJECTED)
+            .values("category_id", "location_id")
+            .annotate(total=Count("id"))
+        )
+    }
+
+    for item in issue_list:
+        total = pair_totals.get((item.category_id, item.location_id), 0)
+        # Subtract 1 if this issue itself was counted in pair_totals
+        if item.created_at >= cutoff_30d and item.status != Issue.Status.REJECTED:
+            similar_count = max(0, total - 1)
+        else:
+            similar_count = total
+
+        item.priority = compute_issue_priority(
+            item,
+            support_count=getattr(item, "support_count", 0),
+            similar_count=similar_count,
+            now=current_time,
+        )
+
+    return issue_list
+
+
+def sort_issues_by_priority(issues: list[Issue]) -> list[Issue]:
+    """Sort issues: open first, then gravity 4, score descending, oldest first."""
+    return sorted(
+        issues,
+        key=lambda item: (
+            item.status not in OPEN_STATUSES,
+            item.gravity != 4,
+            -item.priority.score,
+            item.created_at,
+            item.pk,
+        ),
+    )
 
 
 def create_issue(
@@ -168,7 +357,7 @@ def transition_issue(
             and new_status == Issue.Status.IN_PROGRESS
         )
 
-        # Permission checks (evaluated before transition validation on reopen URL)
+        # Permission checks
         if is_system:
             if not (
                 old_status == Issue.Status.RESOLVED
@@ -292,3 +481,104 @@ def transition_issue(
             award_points(issue.author, points_action, issue)
 
         return issue
+
+
+def support_issue(*, issue_id: int, user) -> bool:
+    """Record a 'Moi aussi' support click idempotently.
+
+    Returns True if a new support was created, False if already supported.
+    """
+    with transaction.atomic():
+        issue = Issue.objects.select_for_update().filter(pk=issue_id).first()
+        if issue is None:
+            raise Issue.DoesNotExist(f"Issue {issue_id} does not exist.")
+
+        if not can_support_issue(user, issue):
+            raise PermissionDenied(
+                "Vous ne pouvez pas soutenir ce signalement."
+            )
+
+        if issue.status not in SUPPORTABLE_STATUSES:
+            raise ValidationError(
+                "Le soutien « Moi aussi » n'est pas disponible pour ce statut."
+            )
+
+        try:
+            with transaction.atomic():
+                _, created = IssueSupport.objects.get_or_create(
+                    issue=issue,
+                    student=user,
+                )
+        except IntegrityError:
+            created = False
+
+        return created
+
+
+def add_comment(*, issue_id: int, author, text: str) -> IssueComment:
+    """Add a comment on an issue (author or staff only). Staff comments notify author."""
+    text = (text or "").strip()
+
+    with transaction.atomic():
+        issue = (
+            Issue.objects.select_for_update()
+            .select_related("author")
+            .filter(pk=issue_id)
+            .first()
+        )
+        if issue is None:
+            raise Issue.DoesNotExist(f"Issue {issue_id} does not exist.")
+
+        if not can_comment_issue(author, issue):
+            raise PermissionDenied(
+                "Seuls l'auteur et l'administration peuvent commenter ce signalement."
+            )
+
+        if not text:
+            raise ValidationError("Le commentaire ne peut pas être vide.")
+
+        comment = IssueComment.objects.create(
+            issue=issue,
+            author=author,
+            text=text,
+        )
+
+        if is_staff_role(author):
+            notify(
+                issue.author,
+                f"Nouveau commentaire de l'administration sur « {issue.title} ».",
+                link=reverse("campus_issues:detail", args=[issue.pk]),
+            )
+
+        return comment
+
+
+def submit_feedback(*, issue_id: int, user, rating) -> tuple[Feedback, bool]:
+    """Create or update the author's single 1-5 satisfaction rating."""
+    with transaction.atomic():
+        issue = Issue.objects.select_for_update().filter(pk=issue_id).first()
+        if issue is None:
+            raise Issue.DoesNotExist(f"Issue {issue_id} does not exist.")
+
+        if not can_submit_feedback(user, issue):
+            raise PermissionDenied(
+                "Seul l'auteur du signalement peut laisser une note de satisfaction."
+            )
+
+        if issue.status not in FEEDBACK_STATUSES:
+            raise ValidationError(
+                "Vous ne pouvez évaluer un signalement qu'une fois résolu ou fermé."
+            )
+
+        try:
+            rating_value = int(rating)
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("La note doit être un entier entre 1 et 5.") from exc
+
+        if rating_value < 1 or rating_value > 5:
+            raise ValidationError("La note doit être comprise entre 1 et 5.")
+
+        return Feedback.objects.update_or_create(
+            issue=issue,
+            defaults={"author": user, "rating": rating_value},
+        )

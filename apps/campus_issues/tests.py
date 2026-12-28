@@ -28,7 +28,16 @@ from .models import (
     IssueSupport,
     Location,
 )
-from .services import ALLOWED_TRANSITIONS, create_issue, transition_issue
+from .services import (
+    ALLOWED_TRANSITIONS,
+    add_comment,
+    attach_priorities,
+    compute_issue_priority,
+    create_issue,
+    submit_feedback,
+    support_issue,
+    transition_issue,
+)
 
 User = get_user_model()
 
@@ -979,3 +988,454 @@ class WorkflowTransitionTests(CampusIssuesBaseTestCase):
         self.assertFalse(resp_student.context["can_reject"])
         self.assertFalse(resp_student.context["can_mark_duplicate"])
         self.assertNotContains(resp_student, "Actions disponibles")
+
+
+class PriorityScoreAndSortingTests(CampusIssuesBaseTestCase):
+    def _create_issue_at(
+        self,
+        *,
+        title="Issue",
+        category=None,
+        location=None,
+        gravity=2,
+        status=Issue.Status.NEW,
+        created_at=None,
+        resolved_at=None,
+        author=None,
+    ):
+        issue = create_issue(
+            author=author or self.student,
+            title=title,
+            description="Description",
+            category=category or self.cat_wifi,
+            location=location or self.loc_a,
+            gravity=gravity,
+        )
+        updates = {"status": status}
+        if created_at is not None:
+            updates["created_at"] = created_at
+        if resolved_at is not None:
+            updates["resolved_at"] = resolved_at
+        Issue.objects.filter(pk=issue.pk).update(**updates)
+        issue.refresh_from_db()
+        return issue
+
+    def test_required_score_example_55_elevated(self):
+        now = timezone.now()
+        issue = self._create_issue_at(
+            title="Main issue",
+            gravity=3,
+            created_at=now - timedelta(days=5),
+        )
+        # 12 supports
+        for i in range(12):
+            supporter = User.objects.create_user(
+                email=f"sup{i}@univ.example",
+                password="StrongPassword123!",
+                first_name="Sup",
+                last_name=str(i),
+            )
+            IssueSupport.objects.create(issue=issue, student=supporter)
+        # 2 similar issues (same category AND location, last 30 days)
+        self._create_issue_at(
+            title="Sim 1",
+            created_at=now - timedelta(days=2),
+        )
+        self._create_issue_at(
+            title="Sim 2",
+            status=Issue.Status.DUPLICATE,
+            created_at=now - timedelta(days=1),
+        )
+
+        info = compute_issue_priority(issue, now=now)
+        self.assertEqual(info.gravity_points, 30)
+        self.assertEqual(info.support_points, 12)
+        self.assertEqual(info.frequency_points, 8)
+        self.assertEqual(info.age_points, 5)
+        self.assertEqual(info.score, 55)
+        self.assertEqual(info.level_label, "Élevé")
+        self.assertEqual(info.delay_label, "5 jours")
+        self.assertEqual(info.target_date, issue.created_at + timedelta(days=5))
+
+    def test_all_caps_and_age_stops_at_resolved_at(self):
+        now = timezone.now()
+        issue = self._create_issue_at(
+            title="Capped issue",
+            gravity=3,
+            status=Issue.Status.RESOLVED,
+            created_at=now - timedelta(days=25),
+            resolved_at=now - timedelta(days=21),  # 4 full days of age
+        )
+        info_supports_cap = compute_issue_priority(
+            issue, support_count=35, similar_count=7, now=now
+        )
+        self.assertEqual(info_supports_cap.support_points, 30)
+        self.assertEqual(info_supports_cap.frequency_points, 20)
+        self.assertEqual(info_supports_cap.age_points, 4)
+        self.assertEqual(info_supports_cap.score, 30 + 30 + 20 + 4)
+
+        # Unresolved issue aged 25 days caps age at 10
+        unresolved = self._create_issue_at(
+            title="Old unresolved",
+            gravity=1,
+            created_at=now - timedelta(days=25),
+        )
+        info_age_cap = compute_issue_priority(
+            unresolved, support_count=0, similar_count=0, now=now
+        )
+        self.assertEqual(info_age_cap.age_points, 10)
+
+    def test_frequency_R_excludes_self_rejected_old_and_other_pairs_includes_duplicate(self):
+        now = timezone.now()
+        main = self._create_issue_at(
+            title="Main",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            created_at=now - timedelta(days=3),
+        )
+        # Counted: same cat + loc, within 30 days, non-rejected (including DUPLICATE)
+        self._create_issue_at(
+            title="Counted active",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            status=Issue.Status.VALIDATED,
+            created_at=now - timedelta(days=10),
+        )
+        self._create_issue_at(
+            title="Counted duplicate",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            status=Issue.Status.DUPLICATE,
+            created_at=now - timedelta(days=2),
+        )
+        # Excluded: REJECTED, > 30 days old, different category, different location
+        self._create_issue_at(
+            title="Excluded rejected",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            status=Issue.Status.REJECTED,
+            created_at=now - timedelta(days=1),
+        )
+        self._create_issue_at(
+            title="Excluded old",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            created_at=now - timedelta(days=31),
+        )
+        self._create_issue_at(
+            title="Excluded diff cat",
+            category=self.cat_clean,
+            location=self.loc_a,
+            created_at=now - timedelta(days=1),
+        )
+        self._create_issue_at(
+            title="Excluded diff loc",
+            category=self.cat_wifi,
+            location=self.loc_b,
+            created_at=now - timedelta(days=1),
+        )
+
+        # Verify direct computation AND bulk attach_priorities match identically
+        direct = compute_issue_priority(main, support_count=0, now=now)
+        self.assertEqual(direct.similar_count, 2)
+        self.assertEqual(direct.frequency_points, 8)
+
+        bulk_list = list(Issue.objects.filter(pk=main.pk))
+        attach_priorities(bulk_list, now=now)
+        self.assertEqual(bulk_list[0].priority.similar_count, 2)
+        self.assertEqual(bulk_list[0].priority.frequency_points, 8)
+
+    def test_level_boundaries_and_gravity_4_override(self):
+        now = timezone.now()
+        issue_g1 = self._create_issue_at(gravity=1, created_at=now)
+        # 24 (Faible) vs 25 (Moyen)
+        self.assertEqual(compute_issue_priority(issue_g1, support_count=14, similar_count=0, now=now).score, 24)
+        self.assertEqual(compute_issue_priority(issue_g1, support_count=14, similar_count=0, now=now).level_label, "Faible")
+        self.assertEqual(compute_issue_priority(issue_g1, support_count=15, similar_count=0, now=now).score, 25)
+        self.assertEqual(compute_issue_priority(issue_g1, support_count=15, similar_count=0, now=now).level_label, "Moyen")
+
+        issue_g2 = self._create_issue_at(gravity=2, created_at=now)
+        # 44 (Moyen) vs 45 (Élevé)
+        self.assertEqual(compute_issue_priority(issue_g2, support_count=24, similar_count=0, now=now).score, 44)
+        self.assertEqual(compute_issue_priority(issue_g2, support_count=24, similar_count=0, now=now).level_label, "Moyen")
+        self.assertEqual(compute_issue_priority(issue_g2, support_count=25, similar_count=0, now=now).score, 45)
+        self.assertEqual(compute_issue_priority(issue_g2, support_count=25, similar_count=0, now=now).level_label, "Élevé")
+
+        issue_g3 = self._create_issue_at(gravity=3, created_at=now)
+        # 69 (Élevé) vs 70 (Critique)
+        self.assertEqual(compute_issue_priority(issue_g3, support_count=29, similar_count=2, now=now).score, 67)
+        # 30 + 30 + 8 + 1 = 69 vs age 2 = 70
+        older_69 = self._create_issue_at(gravity=3, created_at=now - timedelta(days=1))
+        older_70 = self._create_issue_at(gravity=3, created_at=now - timedelta(days=2))
+        self.assertEqual(compute_issue_priority(older_69, support_count=30, similar_count=2, now=now).score, 69)
+        self.assertEqual(compute_issue_priority(older_69, support_count=30, similar_count=2, now=now).level_label, "Élevé")
+        self.assertEqual(compute_issue_priority(older_70, support_count=30, similar_count=2, now=now).score, 70)
+        self.assertEqual(compute_issue_priority(older_70, support_count=30, similar_count=2, now=now).level_label, "Critique")
+
+        # Gravity 4 override even with low score (40)
+        issue_g4 = self._create_issue_at(gravity=4, category=self.cat_clean, location=self.loc_b, created_at=now)
+        info_g4 = compute_issue_priority(issue_g4, support_count=0, similar_count=0, now=now)
+        self.assertEqual(info_g4.score, 40)
+        self.assertEqual(info_g4.level_label, "Critique")
+        self.assertEqual(info_g4.delay_label, "48 h")
+        self.assertTrue(info_g4.forced_critical)
+
+    def test_staff_priority_sort_orders_whole_list_before_pagination_and_students_cannot_sort(self):
+        now = timezone.now()
+        # Create 22 low-priority filler issues created most recently (so they'd dominate page 1 by default)
+        for i in range(22):
+            self._create_issue_at(
+                title=f"Filler {i}",
+                category=self.cat_clean,
+                location=self.loc_b,
+                gravity=1,
+                created_at=now - timedelta(minutes=i),
+            )
+        # Old gravity-4 issue (score lower than g3+supports, but MUST come FIRST)
+        g4_old = self._create_issue_at(
+            title="G4 oldest",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            gravity=4,
+            created_at=now - timedelta(days=2),
+        )
+        # Newer gravity-4 issue (same score, newer than g4_old -> second)
+        g4_new = self._create_issue_at(
+            title="G4 newer",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            gravity=4,
+            created_at=now - timedelta(days=2) + timedelta(hours=1),
+        )
+        # Gravity-3 issue with high support count (score higher than g4, MUST come AFTER g4)
+        g3_high = self._create_issue_at(
+            title="G3 high score",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            gravity=3,
+            created_at=now - timedelta(days=1),
+        )
+        for i in range(25):
+            sup = User.objects.create_user(
+                email=f"sort_sup_{i}@univ.example",
+                password="StrongPassword123!",
+                first_name="S",
+                last_name=str(i),
+            )
+            IssueSupport.objects.create(issue=g3_high, student=sup)
+
+        self.client.force_login(self.staff)
+        resp_staff = self.client.get(reverse("campus_issues:list"), {"sort": "priority"})
+        self.assertEqual(resp_staff.status_code, 200)
+        ordered = [item.pk for item in resp_staff.context["page_obj"].object_list[:3]]
+        self.assertEqual(ordered, [g4_old.pk, g4_new.pk, g3_high.pk])
+        self.assertContains(resp_staff, "sort=priority")
+
+        # Student attempting ?sort=priority stays on default recent order
+        self.client.force_login(self.student)
+        resp_student = self.client.get(reverse("campus_issues:list"), {"sort": "priority"})
+        self.assertEqual(resp_student.status_code, 200)
+        self.assertNotIn(g4_old.pk, [item.pk for item in resp_student.context["page_obj"].object_list])
+
+    def test_resolved_gravity_4_ranks_below_open_low_priority_issue(self):
+        now = timezone.now()
+        resolved_g4 = self._create_issue_at(
+            title="Resolved critical",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            gravity=4,
+            status=Issue.Status.RESOLVED,
+            created_at=now - timedelta(days=5),
+            resolved_at=now - timedelta(days=1),
+        )
+        open_low = self._create_issue_at(
+            title="Open low priority",
+            category=self.cat_clean,
+            location=self.loc_b,
+            gravity=1,
+            status=Issue.Status.NEW,
+            created_at=now,
+        )
+        closed_g4 = self._create_issue_at(
+            title="Closed critical",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            gravity=4,
+            status=Issue.Status.CLOSED,
+            created_at=now - timedelta(days=12),
+            resolved_at=now - timedelta(days=10),
+        )
+
+        self.client.force_login(self.staff)
+        resp = self.client.get(reverse("campus_issues:list"), {"sort": "priority"})
+        self.assertEqual(resp.status_code, 200)
+        ordered_ids = [item.pk for item in resp.context["page_obj"].object_list]
+        # open_low (open, g1, score 10) ranks first; then resolved_g4 (age 4d, score 48) > closed_g4 (age 2d, score 46)
+        self.assertEqual(ordered_ids, [open_low.pk, resolved_g4.pk, closed_g4.pk])
+
+    def test_priority_sort_has_constant_query_count(self):
+        for i in range(3):
+            self._create_issue_at(
+                title=f"Small {i}",
+                category=self.cat_wifi if i % 2 else self.cat_clean,
+                location=self.loc_a if i % 2 else self.loc_b,
+                gravity=(i % 4) + 1,
+            )
+
+        self.client.force_login(self.staff)
+        url = reverse("campus_issues:list") + "?sort=priority"
+        self.client.get(url)  # warm up
+
+        with CaptureQueriesContext(connection) as ctx_small:
+            r1 = self.client.get(url)
+        self.assertEqual(r1.status_code, 200)
+
+        for i in range(3, 25):
+            self._create_issue_at(
+                title=f"Large {i}",
+                category=self.cat_wifi if i % 2 else self.cat_clean,
+                location=self.loc_a if i % 2 else self.loc_b,
+                gravity=(i % 4) + 1,
+            )
+
+        with CaptureQueriesContext(connection) as ctx_large:
+            r2 = self.client.get(url)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(len(r2.context["page_obj"].object_list), 20)
+        self.assertEqual(len(ctx_small.captured_queries), len(ctx_large.captured_queries))
+
+
+class ParticipationTests(CampusIssuesBaseTestCase):
+    def _make_issue(self, *, author=None, status=Issue.Status.NEW):
+        issue = create_issue(
+            author=author or self.student,
+            title="Participation issue",
+            description="Details",
+            category=self.cat_wifi,
+            location=self.loc_a,
+            gravity=2,
+        )
+        if status != Issue.Status.NEW:
+            Issue.objects.filter(pk=issue.pk).update(
+                status=status,
+                resolved_at=timezone.now() if status in (Issue.Status.RESOLVED, Issue.Status.CLOSED) else None,
+            )
+            issue.refresh_from_db()
+        return issue
+
+    def test_support_rules_and_idempotent_double_click(self):
+        issue = self._make_issue(status=Issue.Status.NEW)
+        url = reverse("campus_issues:support", args=[issue.pk])
+
+        # GET -> 405
+        self.client.force_login(self.other_student)
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+        # Author, STAFF, SUPERADMIN -> 403
+        for blocked in (self.student, self.staff, self.superuser):
+            self.client.force_login(blocked)
+            self.assertEqual(self.client.post(url).status_code, 403)
+
+        # Allowed in NEW, VALIDATED, IN_PROGRESS
+        for status in (Issue.Status.NEW, Issue.Status.VALIDATED, Issue.Status.IN_PROGRESS):
+            it = self._make_issue(status=status)
+            self.client.force_login(self.other_student)
+            self.assertRedirects(
+                self.client.post(reverse("campus_issues:support", args=[it.pk])),
+                reverse("campus_issues:detail", args=[it.pk]),
+            )
+            # Double click changes nothing and raises no error
+            self.assertRedirects(
+                self.client.post(reverse("campus_issues:support", args=[it.pk])),
+                reverse("campus_issues:detail", args=[it.pk]),
+            )
+            self.assertEqual(it.supports.count(), 1)
+
+        # Disallowed in RESOLVED, CLOSED, REJECTED, DUPLICATE
+        for status in (
+            Issue.Status.RESOLVED,
+            Issue.Status.CLOSED,
+            Issue.Status.REJECTED,
+            Issue.Status.DUPLICATE,
+        ):
+            it = self._make_issue(status=status)
+            with self.assertRaises(ValidationError):
+                support_issue(issue_id=it.pk, user=self.club_manager)
+            self.assertEqual(it.supports.count(), 0)
+
+    def test_comment_permissions_and_staff_notification(self):
+        issue = self._make_issue(author=self.student)
+        url = reverse("campus_issues:comment", args=[issue.pk])
+
+        self.client.force_login(self.student)
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+        # Other student -> 403
+        self.client.force_login(self.other_student)
+        self.assertEqual(self.client.post(url, {"text": "Intrusion"}).status_code, 403)
+
+        # Author comment allowed, no notification to self
+        notif_before = Notification.objects.filter(recipient=self.student).count()
+        self.client.force_login(self.student)
+        self.assertRedirects(
+            self.client.post(url, {"text": "Précision de l'auteur."}),
+            reverse("campus_issues:detail", args=[issue.pk]),
+        )
+        self.assertEqual(Notification.objects.filter(recipient=self.student).count(), notif_before)
+
+        # Empty comment rejected
+        with self.assertRaises(ValidationError):
+            add_comment(issue_id=issue.pk, author=self.staff, text="   ")
+
+        # Staff comment allowed and notifies author
+        self.client.force_login(self.staff)
+        self.assertRedirects(
+            self.client.post(url, {"text": "Un technicien arrive demain."}),
+            reverse("campus_issues:detail", args=[issue.pk]),
+        )
+        self.assertEqual(Notification.objects.filter(recipient=self.student).count(), notif_before + 1)
+        self.assertEqual(issue.comments.count(), 2)
+
+    def test_feedback_permissions_statuses_range_and_update(self):
+        issue_new = self._make_issue(status=Issue.Status.NEW)
+        with self.assertRaises(ValidationError):
+            submit_feedback(issue_id=issue_new.pk, user=self.student, rating=5)
+
+        issue = self._make_issue(status=Issue.Status.RESOLVED)
+        url = reverse("campus_issues:feedback", args=[issue.pk])
+
+        self.client.force_login(self.student)
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+        # Other student, STAFF, SUPERADMIN -> 403
+        for blocked in (self.other_student, self.staff, self.superuser):
+            self.client.force_login(blocked)
+            self.assertEqual(self.client.post(url, {"rating": 4}).status_code, 403)
+
+        # Invalid ratings rejected
+        for bad_rating in (0, 6, "abc", None):
+            with self.assertRaises(ValidationError):
+                submit_feedback(issue_id=issue.pk, user=self.student, rating=bad_rating)
+
+        # Author submits rating, then updates the single record
+        self.client.force_login(self.student)
+        self.assertRedirects(
+            self.client.post(url, {"rating": 3}),
+            reverse("campus_issues:detail", args=[issue.pk]),
+        )
+        self.assertEqual(Feedback.objects.filter(issue=issue).count(), 1)
+        self.assertEqual(issue.feedback.rating, 3)
+
+        self.assertRedirects(
+            self.client.post(url, {"rating": 5}),
+            reverse("campus_issues:detail", args=[issue.pk]),
+        )
+        self.assertEqual(Feedback.objects.filter(issue=issue).count(), 1)
+        issue.refresh_from_db()
+        self.assertEqual(issue.feedback.rating, 5)
+
+        # Also works in CLOSED
+        closed = self._make_issue(status=Issue.Status.CLOSED)
+        fb, created = submit_feedback(issue_id=closed.pk, user=self.student, rating=4)
+        self.assertTrue(created)
+        self.assertEqual(fb.rating, 4)

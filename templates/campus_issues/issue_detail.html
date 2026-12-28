@@ -35,6 +35,24 @@
                         <img src="{{ issue.photo.url }}" alt="Photo du signalement {{ issue.title }}" class="img-fluid rounded border">
                     </div>
                 {% endif %}
+
+                <div class="d-flex flex-wrap align-items-center gap-3 pt-2 border-top">
+                    <span class="text-muted small">
+                        <strong>{{ support_count }}</strong> soutien{% if support_count > 1 %}s{% endif %} « Moi aussi »
+                    </span>
+                    {% if can_support %}
+                        {% if user_has_supported %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                Vous soutenez ce signalement
+                            </span>
+                        {% else %}
+                            <form method="post" action="{% url 'campus_issues:support' issue.pk %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-outline-primary btn-sm">Moi aussi</button>
+                            </form>
+                        {% endif %}
+                    {% endif %}
+                </div>
             </div>
         </div>
 
@@ -153,6 +171,68 @@
             </div>
         {% endif %}
 
+        {% if feedback or can_feedback %}
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white">
+                    <h2 class="h6 mb-0">Évaluation de satisfaction</h2>
+                </div>
+                <div class="card-body">
+                    {% if feedback %}
+                        <p class="mb-{% if can_feedback %}3{% else %}0{% endif %}">
+                            Note enregistrée : <strong class="fs-5">{{ feedback.rating }} / 5</strong>
+                            <span class="text-muted small ms-2">mise à jour le {{ feedback.updated_at|date:"d/m/Y H:i" }}</span>
+                        </p>
+                    {% endif %}
+                    {% if can_feedback %}
+                        <form method="post" action="{% url 'campus_issues:feedback' issue.pk %}" class="d-flex flex-wrap align-items-end gap-2">
+                            {% csrf_token %}
+                            <div class="flex-grow-1">
+                                <label for="{{ feedback_form.rating.id_for_label }}" class="form-label small mb-1">{{ feedback_form.rating.label }}</label>
+                                {{ feedback_form.rating }}
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-sm">
+                                {% if feedback %}Mettre à jour la note{% else %}Envoyer la note{% endif %}
+                            </button>
+                        </form>
+                    {% endif %}
+                </div>
+            </div>
+        {% endif %}
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-white">
+                <h2 class="h6 mb-0">Commentaires ({{ comments|length }})</h2>
+            </div>
+            <ul class="list-group list-group-flush">
+                {% for comment in comments %}
+                    <li class="list-group-item">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-semibold small">
+                                {{ comment.author.get_full_name }}
+                                <span class="badge bg-light text-secondary border ms-1">{{ comment.author.get_role_display }}</span>
+                            </span>
+                            <span class="text-muted small">{{ comment.created_at|date:"d/m/Y H:i" }}</span>
+                        </div>
+                        <p class="mb-0 small" style="white-space: pre-line;">{{ comment.text }}</p>
+                    </li>
+                {% empty %}
+                    <li class="list-group-item text-muted small">Aucun commentaire pour le moment.</li>
+                {% endfor %}
+            </ul>
+            {% if can_comment %}
+                <div class="card-body border-top bg-light">
+                    <form method="post" action="{% url 'campus_issues:comment' issue.pk %}">
+                        {% csrf_token %}
+                        <div class="mb-2">
+                            <label for="{{ comment_form.text.id_for_label }}" class="form-label small mb-1">{{ comment_form.text.label }}</label>
+                            {{ comment_form.text }}
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-sm">Publier le commentaire</button>
+                    </form>
+                </div>
+            {% endif %}
+        </div>
+
         <div class="card shadow-sm">
             <div class="card-header bg-white">
                 <h2 class="h6 mb-0">Historique</h2>
@@ -187,6 +267,52 @@
     </div>
 
     <div class="col-lg-4">
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <h2 class="h6 mb-0">Priorité</h2>
+                <span class="badge {{ priority.badge_class }}">{{ priority.level_label }}</span>
+            </div>
+            <div class="card-body small">
+                <div class="d-flex justify-content-between align-items-baseline mb-2">
+                    <span class="text-muted">Score total</span>
+                    <span class="fs-5 fw-bold">{{ priority.score }} / 100</span>
+                </div>
+                {% if priority.forced_critical %}
+                    <div class="alert alert-danger py-1 px-2 small mb-2">
+                        Gravité 4 : priorité forcée à <strong>Critique</strong>.
+                    </div>
+                {% endif %}
+                <ul class="list-unstyled mb-2">
+                    <li class="d-flex justify-content-between">
+                        <span class="text-muted">Gravité (10 × {{ issue.gravity }})</span>
+                        <span>{{ priority.gravity_points }} pts</span>
+                    </li>
+                    <li class="d-flex justify-content-between">
+                        <span class="text-muted">Soutiens ({{ priority.support_count }}, max 30)</span>
+                        <span>{{ priority.support_points }} pts</span>
+                    </li>
+                    <li class="d-flex justify-content-between">
+                        <span class="text-muted">Fréquence (4 × {{ priority.similar_count }}, max 20)</span>
+                        <span>{{ priority.frequency_points }} pts</span>
+                    </li>
+                    <li class="d-flex justify-content-between">
+                        <span class="text-muted">Âge ({{ priority.full_days }} j, max 10)</span>
+                        <span>{{ priority.age_points }} pts</span>
+                    </li>
+                </ul>
+                <div class="border-top pt-2">
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Délai cible</span>
+                        <strong>{{ priority.delay_label }}</strong>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted">Date cible</span>
+                        <span>{{ priority.target_date|date:"d/m/Y H:i" }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-white">
                 <h2 class="h6 mb-0">Informations</h2>

@@ -146,3 +146,34 @@ class ReopenIssueForm(BootstrapFormMixin, forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._apply_bootstrap_classes()
+
+
+class CommentForm(BootstrapFormMixin, forms.Form):
+    text = forms.CharField(
+        label="Votre commentaire",
+        required=True,
+        widget=forms.Textarea(attrs={"rows": 3, "placeholder": "Écrire un message…"}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._apply_bootstrap_classes()
+
+
+class FeedbackForm(BootstrapFormMixin, forms.Form):
+    RATING_CHOICES = [
+        (5, "5 / 5 — Très satisfait"),
+        (4, "4 / 5 — Satisfait"),
+        (3, "3 / 5 — Moyen"),
+        (2, "2 / 5 — Insatisfait"),
+        (1, "1 / 5 — Très insatisfait"),
+    ]
+    rating = forms.TypedChoiceField(
+        label="Votre note de satisfaction",
+        choices=RATING_CHOICES,
+        coerce=int,
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._apply_bootstrap_classes()

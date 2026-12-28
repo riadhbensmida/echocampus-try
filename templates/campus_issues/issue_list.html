@@ -13,7 +13,7 @@
 <div class="card shadow-sm mb-4">
     <div class="card-body">
         <form method="get" class="row g-3 align-items-end">
-            <div class="col-md-3">
+            <div class="col-md-{% if can_sort_by_priority %}2{% else %}3{% endif %}">
                 <label for="{{ filter_form.status.id_for_label }}" class="form-label">{{ filter_form.status.label }}</label>
                 {{ filter_form.status }}
             </div>
@@ -21,10 +21,19 @@
                 <label for="{{ filter_form.category.id_for_label }}" class="form-label">{{ filter_form.category.label }}</label>
                 {{ filter_form.category }}
             </div>
-            <div class="col-md-3">
+            <div class="col-md-{% if can_sort_by_priority %}2{% else %}3{% endif %}">
                 <label for="{{ filter_form.location.id_for_label }}" class="form-label">{{ filter_form.location.label }}</label>
                 {{ filter_form.location }}
             </div>
+            {% if can_sort_by_priority %}
+                <div class="col-md-2">
+                    <label for="id_sort" class="form-label">Tri</label>
+                    <select name="sort" id="id_sort" class="form-select">
+                        <option value="recent" {% if sort_mode != 'priority' %}selected{% endif %}>Plus récents</option>
+                        <option value="priority" {% if sort_mode == 'priority' %}selected{% endif %}>Priorité</option>
+                    </select>
+                </div>
+            {% endif %}
             <div class="col-md-3 d-flex gap-2">
                 <button type="submit" class="btn btn-outline-primary flex-grow-1">Filtrer</button>
                 <a href="{% url 'campus_issues:list' %}" class="btn btn-outline-secondary">Réinitialiser</a>
@@ -43,6 +52,8 @@
                         <th>Catégorie</th>
                         <th>Lieu</th>
                         <th>Gravité</th>
+                        <th>Priorité</th>
+                        <th>Date cible</th>
                         <th>Statut</th>
                         <th>Auteur</th>
                         <th>Créé le</th>
@@ -63,6 +74,12 @@
                                     {{ issue.gravity }}/4
                                 </span>
                             </td>
+                            <td>
+                                <span class="badge {{ issue.priority.badge_class }}">
+                                    {{ issue.priority.level_label }} ({{ issue.priority.score }})
+                                </span>
+                            </td>
+                            <td class="text-muted small">{{ issue.priority.target_date|date:"d/m/Y H:i" }}</td>
                             <td>
                                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
                                     {{ issue.get_status_display }}
