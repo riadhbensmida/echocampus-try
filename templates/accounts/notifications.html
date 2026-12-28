@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Notifications — EchoCampus{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="h4 mb-0">Mes notifications</h1>
+    {% if unread_notifications_count %}
+        <form method="post" action="{% url 'accounts:notification_mark_all_read' %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-primary btn-sm">Tout marquer comme lu</button>
+        </form>
+    {% endif %}
+</div>
+
+{% if page_obj.object_list %}
+    <div class="list-group shadow-sm">
+        {% for notification in page_obj %}
+            <div class="list-group-item {% if not notification.is_read %}list-group-item-light border-start border-4 border-primary{% endif %}">
+                <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+                    <div>
+                        <p class="mb-1 {% if not notification.is_read %}fw-semibold{% endif %}">
+                            {{ notification.message }}
+                        </p>
+                        <small class="text-muted">{{ notification.created_at|date:"d/m/Y H:i" }}</small>
+                        {% if notification.link %}
+                            <a href="{{ notification.link }}" class="ms-2 small">Voir</a>
+                        {% endif %}
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        {% if not notification.is_read %}
+                            <form method="post" action="{% url 'accounts:notification_mark_read' notification.pk %}">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-primary">Marquer comme lue</button>
+                            </form>
+                        {% else %}
+                            <span class="badge bg-light text-muted border">Lue</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+    {% include "includes/pagination.html" %}
+{% else %}
+    <div class="bg-white rounded-3 shadow-sm p-4 text-center text-muted">
+        Vous n'avez aucune notification pour le moment.
+    </div>
+{% endif %}
+{% endblock %}
