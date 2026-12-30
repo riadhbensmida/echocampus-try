@@ -1,0 +1,270 @@
+{% extends "base.html" %}
+{% load ui_display %}
+
+{% block title %}Tableau de bord — EchoCampus{% endblock %}
+{% block page_title %}Tableau de bord{% endblock %}
+
+{% block content %}
+{% if dashboard_kind == 'student' %}
+    <section class="ec-hero-strip mb-4" aria-labelledby="dash-greeting">
+        <div class="ec-hero-strip-text">
+            <p class="ec-eyebrow mb-1">{% if user.role == 'CLUB_MANAGER' %}Espace responsable de club{% else %}Espace étudiant{% endif %}</p>
+            <h2 class="ec-section-title h3 mb-1" id="dash-greeting">Bonjour, {{ user.first_name }}</h2>
+            <p class="ec-muted mb-0">Suivez vos signalements, vos notifications et vos possibilités de réouverture.</p>
+        </div>
+        {% if can_create %}
+            <a href="{% url 'campus_issues:create' %}" class="btn btn-primary ec-btn-create">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouveau signalement
+            </a>
+        {% endif %}
+    </section>
+
+    <section aria-label="Résumé de vos signalements">
+        <div class="row g-3 mb-2">
+            <div class="col-4">
+                <a href="{% url 'campus_issues:list' %}" class="ec-stat-link ec-stat-link--primary" title="Voir les signalements du campus">
+                    <span class="ec-stat-icon" aria-hidden="true"><i class="bi bi-hourglass-split"></i></span>
+                    <span class="ec-stat-value">{{ open_count }}</span>
+                    <span class="ec-stat-label">En cours</span>
+                </a>
+            </div>
+            <div class="col-4">
+                <a href="{% url 'campus_issues:list' %}?status=RESOLVED" class="ec-stat-link ec-stat-link--success" title="Voir les signalements résolus du campus">
+                    <span class="ec-stat-icon" aria-hidden="true"><i class="bi bi-check-circle"></i></span>
+                    <span class="ec-stat-value">{{ resolved_count }}</span>
+                    <span class="ec-stat-label">Résolus</span>
+                </a>
+            </div>
+            <div class="col-4">
+                <a href="{% url 'campus_issues:list' %}?status=CLOSED" class="ec-stat-link ec-stat-link--neutral" title="Voir les signalements fermés du campus">
+                    <span class="ec-stat-icon" aria-hidden="true"><i class="bi bi-archive"></i></span>
+                    <span class="ec-stat-value">{{ closed_count }}</span>
+                    <span class="ec-stat-label">Fermés</span>
+                </a>
+            </div>
+        </div>
+        <p class="ec-muted small mb-4">
+            Vos compteurs personnels ; les liens ouvrent la liste générale du campus, filtrable par statut.
+        </p>
+    </section>
+
+    <div class="row g-4">
+        <div class="col-12 col-xl-8">
+            <section class="ec-panel mb-4" aria-labelledby="latest-issues-heading">
+                <div class="ec-panel-header">
+                    <h2 class="ec-panel-title" id="latest-issues-heading">Vos derniers signalements</h2>
+                    <a href="{% url 'campus_issues:list' %}" class="ec-panel-link">Tous les signalements<i class="bi bi-arrow-right ms-1" aria-hidden="true"></i></a>
+                </div>
+                {% if latest_issues %}
+                    <ul class="issue-line-list">
+                        {% for issue in latest_issues %}
+                            {% include "includes/issue_line.html" with issue=issue %}
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <div class="ec-empty">
+                        <span class="ec-empty-icon" aria-hidden="true"><i class="bi bi-megaphone"></i></span>
+                        <p class="fw-semibold mb-1">Vous n'avez encore publié aucun signalement.</p>
+                        <p class="ec-muted small mb-3">Un problème sur le campus ? Décrivez-le pour que l'administration puisse le traiter.</p>
+                        {% if can_create %}
+                            <a href="{% url 'campus_issues:create' %}" class="btn btn-primary btn-sm">Signaler un problème</a>
+                        {% endif %}
+                    </div>
+                {% endif %}
+            </section>
+
+            <section class="ec-panel" aria-labelledby="reopenable-heading">
+                <div class="ec-panel-header ec-panel-header--stack">
+                    <h2 class="ec-panel-title" id="reopenable-heading">Signalements résolus à rouvrir</h2>
+                    <p class="ec-muted small mb-0">Un signalement résolu peut encore être rouvert pendant 7 jours, avec un motif, depuis sa fiche.</p>
+                </div>
+                {% if reopenable_issues %}
+                    <ul class="reopen-list">
+                        {% for issue in reopenable_issues %}
+                            <li class="reopen-item">
+                                <div class="min-w-0 flex-grow-1">
+                                    <a href="{% url 'campus_issues:detail' issue.pk %}" class="issue-line-title">{{ issue.title }}</a>
+                                    <p class="issue-line-meta mb-0 mt-1">
+                                        Résolu le {{ issue.resolved_at|date:"d/m/Y" }}
+                                        {% with remaining=issue|reopen_remaining %}
+                                            {% if remaining %} — il reste {{ remaining }}{% endif %}
+                                        {% endwith %}
+                                    </p>
+                                </div>
+                                <a href="{% url 'campus_issues:detail' issue.pk %}" class="btn btn-outline-primary btn-sm text-nowrap" title="Ouvrir la fiche pour confirmer la réouverture avec un motif">
+                                    <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Rouvrir
+                                </a>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="ec-muted small mb-0">Aucun de vos signalements résolus n'est actuellement dans le délai de réouverture.</p>
+                {% endif %}
+            </section>
+        </div>
+
+        <div class="col-12 col-xl-4">
+            <section class="ec-panel" aria-labelledby="unread-notif-heading">
+                <div class="ec-panel-header">
+                    <h2 class="ec-panel-title" id="unread-notif-heading">
+                        Non lues
+                        {% if unread_notifications_count %}
+                            <span class="ec-count-pill">{{ unread_notifications_count }}</span>
+                        {% endif %}
+                    </h2>
+                    <a href="{% url 'accounts:notifications' %}" class="ec-panel-link">Voir tout</a>
+                </div>
+
+                {% if unread_notifications_count %}
+                    <ul class="notif-mini-list">
+                        {% for notification in unread_notifications %}
+                            <li class="notif-mini-item">
+                                <p class="notif-mini-text mb-1">{{ notification.message }}</p>
+                                <p class="ec-muted small mb-2">{{ notification.created_at|date:"d/m/Y à H:i" }}</p>
+                                <div class="d-flex flex-wrap gap-2">
+                                    {% if notification.link %}
+                                        <a href="{{ notification.link }}" class="btn btn-sm btn-outline-primary">Voir</a>
+                                    {% endif %}
+                                    <form method="post" action="{% url 'accounts:notification_mark_read' notification.pk %}">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary">Marquer comme lue</button>
+                                    </form>
+                                </div>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                    {% if unread_notifications_count > unread_notifications|length %}
+                        <p class="ec-muted small px-3 pb-3 mb-0">D'autres notifications non lues vous attendent dans votre liste complète.</p>
+                    {% endif %}
+                    <div class="ec-panel-footer">
+                        <form method="post" action="{% url 'accounts:notification_mark_all_read' %}" class="w-100">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-outline-primary btn-sm w-100">Tout marquer comme lu</button>
+                        </form>
+                    </div>
+                {% else %}
+                    <div class="ec-empty ec-empty--compact">
+                        <span class="ec-empty-icon" aria-hidden="true"><i class="bi bi-bell-slash"></i></span>
+                        <p class="fw-semibold mb-1">Aucune notification non lue</p>
+                        <p class="ec-muted small mb-0">Vous êtes à jour. Les mises à jour de vos signalements apparaîtront ici.</p>
+                    </div>
+                {% endif %}
+            </section>
+        </div>
+    </div>
+
+{% elif dashboard_kind == 'staff' %}
+    <section class="ec-hero-strip mb-4" aria-labelledby="staff-dash-heading">
+        <div class="ec-hero-strip-text">
+            <p class="ec-eyebrow mb-1">Espace administration</p>
+            <h2 class="ec-section-title h3 mb-1" id="staff-dash-heading">Vue d'ensemble du campus</h2>
+            <p class="ec-muted mb-0">Validation, prise en charge et priorités des signalements ouverts.</p>
+        </div>
+        <a href="{% url 'campus_issues:list' %}" class="btn btn-outline-primary">
+            Consulter les signalements<i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+        </a>
+    </section>
+
+    <section aria-label="Indicateurs des signalements">
+        <div class="row g-3 mb-2">
+            <div class="col-6 col-lg-3">
+                <a href="{% url 'campus_issues:list' %}?status=NEW" class="ec-stat-link ec-stat-link--primary">
+                    <span class="ec-stat-icon" aria-hidden="true"><i class="bi bi-inbox"></i></span>
+                    <span class="ec-stat-value">{{ new_count }}</span>
+                    <span class="ec-stat-label">À valider</span>
+                </a>
+            </div>
+            <div class="col-6 col-lg-3">
+                <a href="{% url 'campus_issues:list' %}?status=IN_PROGRESS" class="ec-stat-link ec-stat-link--warning">
+                    <span class="ec-stat-icon" aria-hidden="true"><i class="bi bi-tools"></i></span>
+                    <span class="ec-stat-value">{{ in_progress_count }}</span>
+                    <span class="ec-stat-label">En cours</span>
+                </a>
+            </div>
+            <div class="col-6 col-lg-3">
+                <a href="{% url 'campus_issues:list' %}?sort=priority" class="ec-stat-link ec-stat-link--danger" title="Voir la liste triée par priorité">
+                    <span class="ec-stat-icon" aria-hidden="true"><i class="bi bi-exclamation-octagon"></i></span>
+                    <span class="ec-stat-value">{{ critical_open_count }}</span>
+                    <span class="ec-stat-label">Critiques ouverts</span>
+                </a>
+            </div>
+            <div class="col-6 col-lg-3">
+                <a href="{% url 'campus_issues:list' %}?status=RESOLVED" class="ec-stat-link ec-stat-link--success">
+                    <span class="ec-stat-icon" aria-hidden="true"><i class="bi bi-check-circle"></i></span>
+                    <span class="ec-stat-value">{{ resolved_count }}</span>
+                    <span class="ec-stat-label">Résolus</span>
+                </a>
+            </div>
+        </div>
+        <p class="ec-muted small mb-4">
+            « Critiques ouverts » suit le calcul officiel de priorité ; son lien ouvre la liste triée par priorité.
+        </p>
+    </section>
+
+    <div class="row g-4">
+        <div class="col-12 col-xl-8">
+            <section class="ec-panel" aria-labelledby="urgent-issues-heading">
+                <div class="ec-panel-header">
+                    <div>
+                        <h2 class="ec-panel-title" id="urgent-issues-heading">Les plus urgents</h2>
+                        <p class="ec-muted small mb-0">Les 5 signalements ouverts prioritaires à traiter en premier.</p>
+                    </div>
+                    <a href="{% url 'campus_issues:list' %}?sort=priority" class="ec-panel-link">Tri par priorité<i class="bi bi-arrow-right ms-1" aria-hidden="true"></i></a>
+                </div>
+                {% if urgent_issues %}
+                    <ul class="issue-line-list">
+                        {% for issue in urgent_issues %}
+                            {% include "includes/issue_line.html" with issue=issue show_priority=True show_author=True %}
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <div class="ec-empty">
+                        <span class="ec-empty-icon ec-empty-icon--success" aria-hidden="true"><i class="bi bi-check2-circle"></i></span>
+                        <p class="fw-semibold mb-1">Aucun signalement ouvert</p>
+                        <p class="ec-muted small mb-0">Tous les signalements du campus sont résolus, fermés ou archivés.</p>
+                    </div>
+                {% endif %}
+            </section>
+        </div>
+
+        <div class="col-12 col-xl-4">
+            <section class="ec-panel" aria-labelledby="status-bar-heading">
+                <div class="ec-panel-header">
+                    <h2 class="ec-panel-title" id="status-bar-heading">Répartition par statut</h2>
+                </div>
+                <div class="ec-panel-body">
+                    {% if total_issues %}
+                        <div class="ec-status-bar" role="img" aria-label="{{ bar_summary }}">
+                            {% for seg in status_segments %}
+                                {% if seg.count > 0 %}
+                                    <span class="ec-status-bar-seg ec-status-{{ seg.code }}" style="width: {{ seg.pct }}%;"></span>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <div class="ec-status-bar ec-status-bar--empty" role="img" aria-label="Aucun signalement"></div>
+                        <p class="ec-muted small mt-3 mb-0">Aucun signalement n'a encore été enregistré.</p>
+                    {% endif %}
+
+                    <ul class="ec-status-legend">
+                        {% for seg in status_segments %}
+                            <li>
+                                <a href="{% url 'campus_issues:list' %}?status={{ seg.code }}" class="ec-status-legend-link">
+                                    <span class="ec-status-dot ec-status-{{ seg.code }}" aria-hidden="true"></span>
+                                    <span>{{ seg.label }}</span>
+                                    <strong class="ms-auto">{{ seg.count }}</strong>
+                                </a>
+                            </li>
+                        {% endfor %}
+                    </ul>
+
+                    <div class="ec-status-total">
+                        <span>Total</span>
+                        <strong>{{ total_issues }}</strong>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

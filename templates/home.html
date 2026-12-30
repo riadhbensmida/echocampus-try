@@ -3,16 +3,87 @@
 {% block title %}Accueil — EchoCampus{% endblock %}
 
 {% block content %}
-<div class="p-4 p-md-5 mb-4 bg-white rounded-3 shadow-sm">
-    <div class="py-2">
-        <h1 class="display-6 fw-bold">Bienvenue sur EchoCampus</h1>
-        <p class="col-lg-8 fs-5 text-muted">
-            La plateforme universitaire pour signaler les problèmes du campus, proposer des idées,
-            rejoindre des événements et s'entraider entre étudiants.
-        </p>
-        <p class="text-secondary mb-0">
-            Installation initiale prête. Les modules de comptes et de signalements arrivent dans les prochaines étapes.
-        </p>
+<section class="welcome-hero">
+    <div class="row g-5 align-items-center">
+        <div class="col-12 col-lg-7">
+            <p class="ec-eyebrow mb-2">Plateforme universitaire</p>
+            <h1 class="welcome-title mb-3">Bienvenue sur EchoCampus</h1>
+            <p class="welcome-lead mb-4">
+                Signalez les problèmes du campus, suivez chaque étape de leur traitement et soyez informé dès que votre alerte avance.
+            </p>
+            <div class="d-flex flex-wrap gap-3 mb-4">
+                {% if user.is_authenticated %}
+                    <a href="{% url 'home' %}" class="btn btn-primary btn-lg">Accéder à mon tableau de bord</a>
+                {% else %}
+                    <a href="{% url 'accounts:login' %}" class="btn btn-primary btn-lg">Se connecter</a>
+                    <a href="{% url 'accounts:register' %}" class="btn btn-outline-primary btn-lg">Créer un compte</a>
+                {% endif %}
+            </div>
+            <p class="ec-muted small mb-0">
+                Inscription réservée aux adresses e-mail universitaires autorisées.
+            </p>
+        </div>
+        <div class="col-12 col-lg-5">
+            <div class="welcome-preview" aria-label="Exemple de suivi d'un signalement">
+                <div class="welcome-preview-header">
+                    <span class="ec-eyebrow">Suivi transparent</span>
+                    <span class="welcome-preview-caption">Exemple de progression</span>
+                </div>
+                <div class="welcome-preview-body">
+                    <p class="fw-semibold mb-3">Comment un signalement avance</p>
+                    <ol class="welcome-steps-list">
+                        <li>
+                            <span class="welcome-step-badge">1</span>
+                            <div>
+                                <strong>Vous signalez</strong>
+                                <p class="mb-0 small ec-muted">Décrivez le problème, le lieu et sa gravité.</p>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="welcome-step-badge">2</span>
+                            <div>
+                                <strong>L'administration valide et agit</strong>
+                                <p class="mb-0 small ec-muted">Statuts clairs : Nouveau, Validé, En cours, puis Résolu et Fermé.</p>
+                            </div>
+                        </li>
+                        <li>
+                            <span class="welcome-step-badge">3</span>
+                            <div>
+                                <strong>Vous restez informé</strong>
+                                <p class="mb-0 small ec-muted">Notifications à chaque changement, commentaires et évaluation après résolution.</p>
+                            </div>
+                        </li>
+                    </ol>
+                </div>
+            </div>
+        </div>
     </div>
-</div>
+</section>
+
+<section class="mt-5 pt-2" aria-labelledby="welcome-features-heading">
+    <h2 class="h4 ec-section-title mb-4" id="welcome-features-heading">Pensé pour la vie du campus</h2>
+    <div class="row g-4">
+        <div class="col-12 col-md-4">
+            <div class="welcome-feature">
+                <span class="ec-feature-icon" aria-hidden="true"><i class="bi bi-geo-alt"></i></span>
+                <h3 class="h6 ec-section-title mt-3 mb-2">Un suivi par lieu et catégorie</h3>
+                <p class="ec-muted small mb-0">Bâtiment, salle ou zone, catégorie de panne : chaque signalement est localisé précisément pour faciliter l'intervention.</p>
+            </div>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="welcome-feature">
+                <span class="ec-feature-icon" aria-hidden="true"><i class="bi bi-hand-thumbs-up"></i></span>
+                <h3 class="h6 ec-section-title mt-3 mb-2">La priorité compte</h3>
+                <p class="ec-muted small mb-0">Gravité, soutiens « Moi aussi », fréquence et ancienneté forment un score transparent de 0 à 100 avec un délai cible.</p>
+            </div>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="welcome-feature">
+                <span class="ec-feature-icon" aria-hidden="true"><i class="bi bi-shield-check"></i></span>
+                <h3 class="h6 ec-section-title mt-3 mb-2">Des échanges respectueux</h3>
+                <p class="ec-muted small mb-0">Seuls l'auteur et l'administration échangent en commentaires, et votre e-mail reste privé vis-à-vis des autres étudiants.</p>
+            </div>
+        </div>
+    </div>
+</section>
 {% endblock %}

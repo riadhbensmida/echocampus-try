@@ -1,0 +1,16 @@
+<li class="issue-line">
+    <div class="issue-line-main">
+        <a href="{% url 'campus_issues:detail' issue.pk %}" class="issue-line-title">
+            <span class="issue-line-ref">#{{ issue.pk }}</span> {{ issue.title }}
+        </a>
+        <p class="issue-line-meta mb-0">
+            <span>{{ issue.category.name }}</span><span aria-hidden="true"> · </span><span>{{ issue.location }}</span>{% if show_author %}<span aria-hidden="true"> · </span><span>{{ issue.author.get_full_name }}</span>{% endif %}
+        </p>
+    </div>
+    <div class="issue-line-badges">
+        {% if show_priority %}
+            {% include "includes/priority_badge.html" with priority=issue.priority only %}
+        {% endif %}
+        {% include "includes/status_badge.html" with status=issue.status label=issue.get_status_display only %}
+    </div>
+</li>

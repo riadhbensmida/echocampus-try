@@ -1,0 +1,44 @@
+<div class="dropdown">
+    <button type="button" class="topbar-user-btn dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Menu du compte de {{ user.get_full_name }}">
+        <span class="ec-avatar ec-avatar--sm" aria-hidden="true">
+            {% if user.photo %}
+                <img src="{{ user.photo.url }}" alt="" class="ec-avatar-img">
+            {% else %}
+                {{ user.first_name|first|upper }}{{ user.last_name|first|upper }}
+            {% endif %}
+        </span>
+        <span class="topbar-user-name d-none d-lg-inline">{{ user.first_name }}</span>
+        <i class="bi bi-chevron-down topbar-user-caret" aria-hidden="true"></i>
+    </button>
+    <ul class="dropdown-menu dropdown-menu-end ec-dropdown-menu">
+        <li class="ec-dropdown-header">
+            <strong class="d-block ec-dropdown-name">{{ user.get_full_name }}</strong>
+            <span class="ec-muted small">{{ user.get_role_display }}</span>
+        </li>
+        <li><hr class="dropdown-divider"></li>
+        <li>
+            <a class="dropdown-item ec-dropdown-item" href="{% url 'accounts:profile' %}">
+                <i class="bi bi-person" aria-hidden="true"></i><span>Mon profil</span>
+            </a>
+        </li>
+        <li>
+            <a class="dropdown-item ec-dropdown-item" href="{% url 'accounts:profile_edit' %}">
+                <i class="bi bi-sliders" aria-hidden="true"></i><span>Modifier mon profil</span>
+            </a>
+        </li>
+        <li>
+            <a class="dropdown-item ec-dropdown-item" href="{% url 'accounts:password_change' %}">
+                <i class="bi bi-key" aria-hidden="true"></i><span>Changer mon mot de passe</span>
+            </a>
+        </li>
+        <li><hr class="dropdown-divider"></li>
+        <li>
+            <form method="post" action="{% url 'accounts:logout' %}">
+                {% csrf_token %}
+                <button type="submit" class="dropdown-item ec-dropdown-item ec-dropdown-item--danger">
+                    <i class="bi bi-box-arrow-right" aria-hidden="true"></i><span>Déconnexion</span>
+                </button>
+            </form>
+        </li>
+    </ul>
+</div>
