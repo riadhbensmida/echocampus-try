@@ -1,36 +1,30 @@
 {% extends "base.html" %}
 
 {% block title %}Nouveau signalement — EchoCampus{% endblock %}
+{% block page_title %}Nouveau signalement{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-lg-8">
-        <div class="card shadow-sm">
-            <div class="card-body p-4">
-                <h1 class="h4 mb-3">Signaler un problème sur le campus</h1>
-                <p class="text-muted small mb-4">
+    <div class="col-12 col-lg-9 col-xl-8">
+        <div class="mb-3">
+            <a href="{% url 'campus_issues:list' %}" class="ec-panel-link"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Retour aux signalements</a>
+        </div>
+        <div class="card">
+            <div class="card-body p-4 p-lg-5">
+                <p class="ec-eyebrow mb-2">Signalement</p>
+                <h2 class="h3 ec-section-title mb-2">Signaler un problème sur le campus</h2>
+                <p class="ec-muted mb-4">
                     Décrivez le problème avec précision. Le signalement sera créé avec le statut <strong>Nouveau</strong> pour vérification par l'administration.
                 </p>
                 <form method="post" enctype="multipart/form-data" novalidate>
                     {% csrf_token %}
                     {% if form.non_field_errors %}
-                        <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+                        <div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>
                     {% endif %}
                     {% for field in form %}
-                        <div class="mb-3">
-                            <label for="{{ field.id_for_label }}" class="form-label">
-                                {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
-                            </label>
-                            {{ field }}
-                            {% if field.help_text %}
-                                <div class="form-text">{{ field.help_text }}</div>
-                            {% endif %}
-                            {% for error in field.errors %}
-                                <div class="invalid-feedback d-block">{{ error }}</div>
-                            {% endfor %}
-                        </div>
+                        {% include "includes/form_field.html" with field=field %}
                     {% endfor %}
-                    <div class="d-flex gap-2">
+                    <div class="d-flex flex-wrap gap-2 pt-2">
                         <button type="submit" class="btn btn-primary">Envoyer le signalement</button>
                         <a href="{% url 'campus_issues:list' %}" class="btn btn-outline-secondary">Annuler</a>
                     </div>

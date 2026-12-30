@@ -1,0 +1,5 @@
+{% load ui_display %}
+<span class="ec-badge ec-badge--{{ status|status_tone }}">
+    <i class="bi {{ status|status_icon }}" aria-hidden="true"></i>
+    <span>{{ label|default:status }}</span>
+</span>

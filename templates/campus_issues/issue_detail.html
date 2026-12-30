@@ -1,72 +1,91 @@
 {% extends "base.html" %}
+{% load ui_display %}
 
 {% block title %}{{ issue.title }} — EchoCampus{% endblock %}
+{% block page_title %}Détail du signalement{% endblock %}
 
 {% block content %}
 <div class="mb-3">
-    <a href="{% url 'campus_issues:list' %}" class="text-decoration-none small">&larr; Retour aux signalements</a>
+    <a href="{% url 'campus_issues:list' %}" class="ec-panel-link"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Retour aux signalements</a>
+</div>
+
+<div class="ec-detail-header card mb-4">
+    <div class="card-body p-4 p-lg-4">
+        <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-start gap-3">
+            <div class="min-w-0 flex-grow-1">
+                <p class="ec-eyebrow mb-2">Signalement #{{ issue.pk }}</p>
+                <h2 class="h3 ec-section-title mb-2">{{ issue.title }}</h2>
+                <p class="ec-muted small mb-0">
+                    {{ issue.category.name }}<span aria-hidden="true"> · </span>{{ issue.location }}<span aria-hidden="true"> · </span>Créé le {{ issue.created_at|date:"d/m/Y H:i" }}
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2 align-items-start">
+                {% include "includes/status_badge.html" with status=issue.status label=issue.get_status_display only %}
+                {% include "includes/priority_badge.html" with priority=priority only %}
+            </div>
+        </div>
+
+        {% if issue.duplicate_of %}
+            <div class="alert alert-secondary mt-3 mb-0">
+                Ce signalement est un doublon de
+                <a href="{% url 'campus_issues:detail' issue.duplicate_of.pk %}" class="fw-semibold">#{{ issue.duplicate_of.pk }} — {{ issue.duplicate_of.title }}</a>.
+            </div>
+        {% endif %}
+
+        <div class="ec-timeline-block mt-4">
+            <p class="ec-muted small fw-semibold mb-3">Suivi du traitement</p>
+            {% include "includes/issue_timeline.html" with issue=issue only %}
+        </div>
+    </div>
 </div>
 
 <div class="row g-4">
-    <div class="col-lg-8">
-        <div class="card shadow-sm mb-4">
-            <div class="card-body p-4">
-                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
-                    <div>
-                        <span class="text-muted small">Signalement #{{ issue.pk }}</span>
-                        <h1 class="h3 mb-0">{{ issue.title }}</h1>
-                    </div>
-                    <span class="badge bg-primary fs-6">{{ issue.get_status_display }}</span>
-                </div>
-
-                {% if issue.duplicate_of %}
-                    <div class="alert alert-secondary py-2 small">
-                        Ce signalement est un doublon de
-                        <a href="{% url 'campus_issues:detail' issue.duplicate_of.pk %}" class="fw-semibold">
-                            #{{ issue.duplicate_of.pk }} — {{ issue.duplicate_of.title }}
-                        </a>.
-                    </div>
-                {% endif %}
-
-                <p class="mb-4" style="white-space: pre-line;">{{ issue.description }}</p>
-
+    <div class="col-12 col-xl-8">
+        <section class="card mb-4" aria-labelledby="description-heading">
+            <div class="card-header">
+                <h3 class="h6 mb-0" id="description-heading">Description</h3>
+            </div>
+            <div class="card-body">
+                <p class="mb-0 ec-description">{{ issue.description }}</p>
                 {% if issue.photo %}
-                    <div class="mb-3">
-                        <img src="{{ issue.photo.url }}" alt="Photo du signalement {{ issue.title }}" class="img-fluid rounded border">
+                    <div class="mt-4">
+                        <img src="{{ issue.photo.url }}" alt="Photo du signalement {{ issue.title }}" class="img-fluid ec-detail-photo">
                     </div>
                 {% endif %}
 
-                <div class="d-flex flex-wrap align-items-center gap-3 pt-2 border-top">
-                    <span class="text-muted small">
-                        <strong>{{ support_count }}</strong> soutien{% if support_count > 1 %}s{% endif %} « Moi aussi »
+                <div class="d-flex flex-wrap align-items-center gap-3 pt-3 mt-4 border-top">
+                    <span class="ec-muted small">
+                        <strong class="text-body">{{ support_count }}</strong> soutien{% if support_count > 1 %}s{% endif %} « Moi aussi »
                     </span>
                     {% if can_support %}
                         {% if user_has_supported %}
-                            <span class="badge bg-success-subtle text-success border border-success-subtle">
-                                Vous soutenez ce signalement
+                            <span class="ec-badge ec-badge--success">
+                                <i class="bi bi-check2-circle" aria-hidden="true"></i><span>Vous soutenez ce signalement</span>
                             </span>
                         {% else %}
                             <form method="post" action="{% url 'campus_issues:support' issue.pk %}" class="d-inline">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-outline-primary btn-sm">Moi aussi</button>
+                                <button type="submit" class="btn btn-outline-primary btn-sm">
+                                    <i class="bi bi-hand-thumbs-up me-1" aria-hidden="true"></i>Moi aussi
+                                </button>
                             </form>
                         {% endif %}
                     {% endif %}
                 </div>
             </div>
-        </div>
+        </section>
 
         {% if can_validate or can_reject or can_mark_duplicate or can_start or can_resolve or can_close or can_reopen %}
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white">
-                    <h2 class="h6 mb-0">Actions disponibles</h2>
+            <section class="card mb-4" aria-labelledby="actions-heading">
+                <div class="card-header">
+                    <h2 class="h6 mb-0" id="actions-heading">Actions disponibles</h2>
                 </div>
                 <div class="card-body d-flex flex-column gap-3">
                     {% if can_validate %}
-                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="border rounded p-3 bg-light">
+                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="ec-action-card">
                             {% csrf_token %}
                             <input type="hidden" name="new_status" value="VALIDATED">
-                            <h3 class="h6 text-success mb-2">Valider le signalement (+10 points à l'auteur)</h3>
+                            <h3 class="h6 ec-action-title ec-action-title--success">Valider le signalement (+10 points à l'auteur)</h3>
                             {% for field in validate_form %}
                                 <div class="mb-2">
                                     <label for="{{ field.id_for_label }}" class="form-label small mb-1">{{ field.label }}</label>
@@ -78,10 +97,10 @@
                     {% endif %}
 
                     {% if can_start %}
-                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="border rounded p-3 bg-light">
+                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="ec-action-card">
                             {% csrf_token %}
                             <input type="hidden" name="new_status" value="IN_PROGRESS">
-                            <h3 class="h6 text-primary mb-2">Prendre en charge</h3>
+                            <h3 class="h6 ec-action-title ec-action-title--primary">Prendre en charge</h3>
                             {% for field in simple_transition_form %}
                                 <div class="mb-2">
                                     <label for="{{ field.id_for_label }}" class="form-label small mb-1">{{ field.label }}</label>
@@ -93,10 +112,10 @@
                     {% endif %}
 
                     {% if can_resolve %}
-                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="border rounded p-3 bg-light">
+                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="ec-action-card">
                             {% csrf_token %}
                             <input type="hidden" name="new_status" value="RESOLVED">
-                            <h3 class="h6 text-success mb-2">Marquer comme résolu</h3>
+                            <h3 class="h6 ec-action-title ec-action-title--success">Marquer comme résolu</h3>
                             {% for field in simple_transition_form %}
                                 <div class="mb-2">
                                     <label for="{{ field.id_for_label }}" class="form-label small mb-1">{{ field.label }}</label>
@@ -108,10 +127,10 @@
                     {% endif %}
 
                     {% if can_close %}
-                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="border rounded p-3 bg-light">
+                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="ec-action-card">
                             {% csrf_token %}
                             <input type="hidden" name="new_status" value="CLOSED">
-                            <h3 class="h6 text-secondary mb-2">Fermer définitivement</h3>
+                            <h3 class="h6 ec-action-title ec-action-title--neutral">Fermer définitivement</h3>
                             {% for field in simple_transition_form %}
                                 <div class="mb-2">
                                     <label for="{{ field.id_for_label }}" class="form-label small mb-1">{{ field.label }}</label>
@@ -123,9 +142,9 @@
                     {% endif %}
 
                     {% if can_reopen %}
-                        <form method="post" action="{% url 'campus_issues:reopen' issue.pk %}" class="border rounded p-3 bg-light">
+                        <form method="post" action="{% url 'campus_issues:reopen' issue.pk %}" class="ec-action-card">
                             {% csrf_token %}
-                            <h3 class="h6 text-warning-emphasis mb-2">Rouvrir le signalement</h3>
+                            <h3 class="h6 ec-action-title ec-action-title--warning">Rouvrir le signalement</h3>
                             {% for field in reopen_form %}
                                 <div class="mb-2">
                                     <label for="{{ field.id_for_label }}" class="form-label small mb-1">{{ field.label }} <span class="text-danger">*</span></label>
@@ -137,10 +156,10 @@
                     {% endif %}
 
                     {% if can_mark_duplicate %}
-                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="border rounded p-3 bg-light">
+                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="ec-action-card">
                             {% csrf_token %}
                             <input type="hidden" name="new_status" value="DUPLICATE">
-                            <h3 class="h6 text-secondary mb-2">Marquer comme doublon</h3>
+                            <h3 class="h6 ec-action-title ec-action-title--neutral">Marquer comme doublon</h3>
                             {% for field in duplicate_form %}
                                 <div class="mb-2">
                                     <label for="{{ field.id_for_label }}" class="form-label small mb-1">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
@@ -152,10 +171,10 @@
                     {% endif %}
 
                     {% if can_reject %}
-                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="border rounded p-3 bg-light">
+                        <form method="post" action="{% url 'campus_issues:transition' issue.pk %}" class="ec-action-card ec-action-card--danger">
                             {% csrf_token %}
                             <input type="hidden" name="new_status" value="REJECTED">
-                            <h3 class="h6 text-danger mb-2">Rejeter le signalement</h3>
+                            <h3 class="h6 ec-action-title ec-action-title--danger">Rejeter le signalement</h3>
                             <div class="mb-2">
                                 <label for="{{ reject_form.comment.id_for_label }}" class="form-label small mb-1">{{ reject_form.comment.label }} <span class="text-danger">*</span></label>
                                 {{ reject_form.comment }}
@@ -168,25 +187,25 @@
                         </form>
                     {% endif %}
                 </div>
-            </div>
+            </section>
         {% endif %}
 
         {% if feedback or can_feedback %}
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white">
-                    <h2 class="h6 mb-0">Évaluation de satisfaction</h2>
+            <section class="card mb-4" aria-labelledby="feedback-heading">
+                <div class="card-header">
+                    <h2 class="h6 mb-0" id="feedback-heading">Évaluation de satisfaction</h2>
                 </div>
                 <div class="card-body">
                     {% if feedback %}
                         <p class="mb-{% if can_feedback %}3{% else %}0{% endif %}">
                             Note enregistrée : <strong class="fs-5">{{ feedback.rating }} / 5</strong>
-                            <span class="text-muted small ms-2">mise à jour le {{ feedback.updated_at|date:"d/m/Y H:i" }}</span>
+                            <span class="ec-muted small ms-2">mise à jour le {{ feedback.updated_at|date:"d/m/Y H:i" }}</span>
                         </p>
                     {% endif %}
                     {% if can_feedback %}
                         <form method="post" action="{% url 'campus_issues:feedback' issue.pk %}" class="d-flex flex-wrap align-items-end gap-2">
                             {% csrf_token %}
-                            <div class="flex-grow-1">
+                            <div class="flex-grow-1" style="min-width: 220px;">
                                 <label for="{{ feedback_form.rating.id_for_label }}" class="form-label small mb-1">{{ feedback_form.rating.label }}</label>
                                 {{ feedback_form.rating }}
                             </div>
@@ -196,12 +215,12 @@
                         </form>
                     {% endif %}
                 </div>
-            </div>
+            </section>
         {% endif %}
 
-        <div class="card shadow-sm mb-4">
-            <div class="card-header bg-white">
-                <h2 class="h6 mb-0">Commentaires ({{ comments|length }})</h2>
+        <section class="card mb-4" aria-labelledby="comments-heading">
+            <div class="card-header">
+                <h2 class="h6 mb-0" id="comments-heading">Commentaires ({{ comments|length }})</h2>
             </div>
             <ul class="list-group list-group-flush">
                 {% for comment in comments %}
@@ -209,18 +228,18 @@
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
                             <span class="fw-semibold small">
                                 {{ comment.author.get_full_name }}
-                                <span class="badge bg-light text-secondary border ms-1">{{ comment.author.get_role_display }}</span>
+                                <span class="ec-badge ec-badge--neutral ms-1">{{ comment.author.get_role_display }}</span>
                             </span>
-                            <span class="text-muted small">{{ comment.created_at|date:"d/m/Y H:i" }}</span>
+                            <span class="ec-muted small">{{ comment.created_at|date:"d/m/Y H:i" }}</span>
                         </div>
-                        <p class="mb-0 small" style="white-space: pre-line;">{{ comment.text }}</p>
+                        <p class="mb-0 small ec-description">{{ comment.text }}</p>
                     </li>
                 {% empty %}
-                    <li class="list-group-item text-muted small">Aucun commentaire pour le moment.</li>
+                    <li class="list-group-item ec-muted small">Aucun commentaire pour le moment.</li>
                 {% endfor %}
             </ul>
             {% if can_comment %}
-                <div class="card-body border-top bg-light">
+                <div class="card-body border-top ec-comment-form">
                     <form method="post" action="{% url 'campus_issues:comment' issue.pk %}">
                         {% csrf_token %}
                         <div class="mb-2">
@@ -231,133 +250,133 @@
                     </form>
                 </div>
             {% endif %}
-        </div>
+        </section>
 
-        <div class="card shadow-sm">
-            <div class="card-header bg-white">
-                <h2 class="h6 mb-0">Historique</h2>
+        <section class="card" aria-labelledby="history-heading">
+            <div class="card-header">
+                <h2 class="h6 mb-0" id="history-heading">Historique</h2>
             </div>
             <ul class="list-group list-group-flush">
                 {% for entry in history_entries %}
                     <li class="list-group-item">
                         <div class="d-flex flex-wrap justify-content-between gap-2">
-                            <div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
                                 {% if entry.old_status %}
-                                    <span class="badge bg-light text-dark border">{{ entry.get_old_status_display }}</span>
-                                    &rarr;
+                                    {% include "includes/status_badge.html" with status=entry.old_status label=entry.get_old_status_display only %}
+                                    <i class="bi bi-arrow-right ec-muted" aria-hidden="true"></i>
                                 {% endif %}
-                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ entry.get_new_status_display }}</span>
+                                {% include "includes/status_badge.html" with status=entry.new_status label=entry.get_new_status_display only %}
                                 {% if entry.actor %}
-                                    <span class="text-muted small ms-2">par {{ entry.actor.get_full_name }}</span>
+                                    <span class="ec-muted small">par {{ entry.actor.get_full_name }}</span>
                                 {% else %}
-                                    <span class="text-muted small ms-2">par le système</span>
+                                    <span class="ec-muted small">par le système</span>
                                 {% endif %}
                             </div>
-                            <span class="text-muted small">{{ entry.created_at|date:"d/m/Y H:i" }}</span>
+                            <span class="ec-muted small">{{ entry.created_at|date:"d/m/Y H:i" }}</span>
                         </div>
                         {% if entry.comment %}
-                            <p class="mb-0 mt-1 small text-secondary">{{ entry.comment }}</p>
+                            <p class="mb-0 mt-2 small ec-muted ec-description">{{ entry.comment }}</p>
                         {% endif %}
                     </li>
                 {% empty %}
-                    <li class="list-group-item text-muted small">Aucun historique enregistré.</li>
+                    <li class="list-group-item ec-muted small">Aucun historique enregistré.</li>
                 {% endfor %}
             </ul>
-        </div>
+        </section>
     </div>
 
-    <div class="col-lg-4">
-        <div class="card shadow-sm mb-4">
-            <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                <h2 class="h6 mb-0">Priorité</h2>
-                <span class="badge {{ priority.badge_class }}">{{ priority.level_label }}</span>
+    <div class="col-12 col-xl-4">
+        <aside class="card mb-4" aria-labelledby="priority-heading">
+            <div class="card-header d-flex justify-content-between align-items-center gap-2">
+                <h2 class="h6 mb-0" id="priority-heading">Priorité</h2>
+                {% include "includes/priority_badge.html" with priority=priority only %}
             </div>
             <div class="card-body small">
                 <div class="d-flex justify-content-between align-items-baseline mb-2">
-                    <span class="text-muted">Score total</span>
-                    <span class="fs-5 fw-bold">{{ priority.score }} / 100</span>
+                    <span class="ec-muted">Score total</span>
+                    <span class="fs-5 fw-bold" style="font-family: var(--ec-font-display);">{{ priority.score }} / 100</span>
                 </div>
                 {% if priority.forced_critical %}
-                    <div class="alert alert-danger py-1 px-2 small mb-2">
+                    <div class="alert alert-danger py-2 px-3 small mb-3">
                         Gravité 4 : priorité forcée à <strong>Critique</strong>.
                     </div>
                 {% endif %}
-                <ul class="list-unstyled mb-2">
-                    <li class="d-flex justify-content-between">
-                        <span class="text-muted">Gravité (10 × {{ issue.gravity }})</span>
+                <ul class="list-unstyled mb-3 ec-meta-list">
+                    <li class="ec-meta-row">
+                        <span class="ec-muted">Gravité (10 × {{ issue.gravity }})</span>
                         <span>{{ priority.gravity_points }} pts</span>
                     </li>
-                    <li class="d-flex justify-content-between">
-                        <span class="text-muted">Soutiens ({{ priority.support_count }}, max 30)</span>
+                    <li class="ec-meta-row">
+                        <span class="ec-muted">Soutiens ({{ priority.support_count }}, max 30)</span>
                         <span>{{ priority.support_points }} pts</span>
                     </li>
-                    <li class="d-flex justify-content-between">
-                        <span class="text-muted">Fréquence (4 × {{ priority.similar_count }}, max 20)</span>
+                    <li class="ec-meta-row">
+                        <span class="ec-muted">Fréquence (4 × {{ priority.similar_count }}, max 20)</span>
                         <span>{{ priority.frequency_points }} pts</span>
                     </li>
-                    <li class="d-flex justify-content-between">
-                        <span class="text-muted">Âge ({{ priority.full_days }} j, max 10)</span>
+                    <li class="ec-meta-row">
+                        <span class="ec-muted">Âge ({{ priority.full_days }} j, max 10)</span>
                         <span>{{ priority.age_points }} pts</span>
                     </li>
                 </ul>
-                <div class="border-top pt-2">
-                    <div class="d-flex justify-content-between">
-                        <span class="text-muted">Délai cible</span>
+                <div class="border-top pt-3">
+                    <div class="ec-meta-row">
+                        <span class="ec-muted">Délai cible</span>
                         <strong>{{ priority.delay_label }}</strong>
                     </div>
-                    <div class="d-flex justify-content-between">
-                        <span class="text-muted">Date cible</span>
+                    <div class="ec-meta-row mb-0">
+                        <span class="ec-muted">Date cible</span>
                         <span>{{ priority.target_date|date:"d/m/Y H:i" }}</span>
                     </div>
                 </div>
             </div>
-        </div>
+        </aside>
 
-        <div class="card shadow-sm mb-4">
-            <div class="card-header bg-white">
-                <h2 class="h6 mb-0">Informations</h2>
+        <aside class="card mb-4" aria-labelledby="info-heading">
+            <div class="card-header">
+                <h2 class="h6 mb-0" id="info-heading">Informations</h2>
             </div>
             <div class="card-body">
                 <dl class="row mb-0 small">
-                    <dt class="col-5 text-muted">Catégorie</dt>
+                    <dt class="col-5 ec-muted">Catégorie</dt>
                     <dd class="col-7">{{ issue.category.name }}</dd>
 
-                    <dt class="col-5 text-muted">Lieu</dt>
+                    <dt class="col-5 ec-muted">Lieu</dt>
                     <dd class="col-7">{{ issue.location }}</dd>
 
-                    <dt class="col-5 text-muted">Gravité</dt>
+                    <dt class="col-5 ec-muted">Gravité</dt>
                     <dd class="col-7">
                         {{ issue.get_gravity_display }}
                         {% if issue.gravity_confirmed %}
-                            <span class="badge bg-success ms-1">Confirmée</span>
+                            <span class="ec-badge ec-badge--success ms-1">Confirmée</span>
                         {% else %}
-                            <span class="badge bg-secondary-subtle text-secondary ms-1">Non confirmée</span>
+                            <span class="ec-badge ec-badge--neutral ms-1">Non confirmée</span>
                         {% endif %}
                     </dd>
 
-                    <dt class="col-5 text-muted">Auteur</dt>
+                    <dt class="col-5 ec-muted">Auteur</dt>
                     <dd class="col-7">
                         <a href="{% url 'accounts:public_profile' issue.author.pk %}">{{ issue.author.get_full_name }}</a>
                     </dd>
 
-                    <dt class="col-5 text-muted">Créé le</dt>
+                    <dt class="col-5 ec-muted">Créé le</dt>
                     <dd class="col-7">{{ issue.created_at|date:"d/m/Y H:i" }}</dd>
 
-                    <dt class="col-5 text-muted">Mis à jour le</dt>
+                    <dt class="col-5 ec-muted">Mis à jour le</dt>
                     <dd class="col-7">{{ issue.updated_at|date:"d/m/Y H:i" }}</dd>
 
                     {% if issue.resolved_at %}
-                        <dt class="col-5 text-muted">Résolu le</dt>
-                        <dd class="col-7">{{ issue.resolved_at|date:"d/m/Y H:i" }}</dd>
+                        <dt class="col-5 ec-muted">Résolu le</dt>
+                        <dd class="col-7 mb-0">{{ issue.resolved_at|date:"d/m/Y H:i" }}</dd>
                     {% endif %}
                 </dl>
             </div>
-        </div>
+        </aside>
 
         {% if duplicate_issues %}
-            <div class="card shadow-sm">
-                <div class="card-header bg-white">
-                    <h2 class="h6 mb-0">Doublons rattachés ({{ duplicate_issues|length }})</h2>
+            <aside class="card" aria-labelledby="duplicates-heading">
+                <div class="card-header">
+                    <h2 class="h6 mb-0" id="duplicates-heading">Doublons rattachés ({{ duplicate_issues|length }})</h2>
                 </div>
                 <ul class="list-group list-group-flush small">
                     {% for dup in duplicate_issues %}
@@ -366,7 +385,7 @@
                         </li>
                     {% endfor %}
                 </ul>
-            </div>
+            </aside>
         {% endif %}
     </div>
 </div>

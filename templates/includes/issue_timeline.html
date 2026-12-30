@@ -1,0 +1,56 @@
+{% load ui_display %}
+{% with tl=issue|timeline_context %}
+<div class="ec-timeline-wrap">
+    <ol class="ec-timeline-steps" aria-label="Étapes de suivi du signalement">
+        {% for step in tl.steps %}
+            <li class="ec-step ec-step--{{ step.state }}" {% if step.state == 'current' %}aria-current="step"{% endif %}>
+                <div class="ec-step-track" aria-hidden="true">
+                    <span class="ec-step-connector ec-step-connector--before {% if step.before_active %}is-active{% endif %}"></span>
+                    <span class="ec-step-dot">
+                        {% if step.state == 'done' %}
+                            <i class="bi bi-check-lg"></i>
+                        {% elif step.state == 'current' %}
+                            <i class="bi {{ step.icon }}"></i>
+                        {% else %}
+                            <span>{{ step.number }}</span>
+                        {% endif %}
+                    </span>
+                    <span class="ec-step-connector ec-step-connector--after {% if step.after_active %}is-active{% endif %}"></span>
+                </div>
+                <div class="ec-step-body">
+                    <span class="ec-step-label">{{ step.label }}</span>
+                    <span class="visually-hidden">
+                        {% if step.state == 'done' %}(étape franchie){% elif step.state == 'current' %}(étape actuelle){% else %}(étape à venir){% endif %}
+                    </span>
+                    {% if step.date %}
+                        <time class="ec-step-date" datetime="{{ step.date|date:'c' }}">{{ step.date|date:"d/m" }} <span class="ec-step-time">{{ step.date|date:"H:i" }}</span></time>
+                    {% endif %}
+                </div>
+            </li>
+        {% endfor %}
+    </ol>
+
+    {% if tl.terminal %}
+        <div class="ec-timeline-terminal {% if tl.terminal.is_rejected %}ec-timeline-terminal--danger{% else %}ec-timeline-terminal--neutral{% endif %}">
+            <i class="bi {% if tl.terminal.is_rejected %}bi-x-circle-fill{% else %}bi-files{% endif %} ec-terminal-icon" aria-hidden="true"></i>
+            <div class="min-w-0 flex-grow-1">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <strong>
+                        {% if tl.terminal.is_rejected %}Parcours interrompu : signalement rejeté{% else %}Parcours interrompu : doublon{% endif %}
+                    </strong>
+                    {% include "includes/status_badge.html" with status=tl.terminal.code label=tl.terminal.label only %}
+                </div>
+                {% if tl.terminal.date %}
+                    <p class="ec-terminal-meta mb-0 mt-1">Le {{ tl.terminal.date|date:"d/m/Y à H:i" }}</p>
+                {% endif %}
+                {% if tl.terminal.duplicate_of %}
+                    <p class="ec-terminal-meta mb-0 mt-1">
+                        Rattaché au signalement d'origine :
+                        <a href="{% url 'campus_issues:detail' tl.terminal.duplicate_of.pk %}" class="fw-semibold">#{{ tl.terminal.duplicate_of.pk }} — {{ tl.terminal.duplicate_of.title }}</a>
+                    </p>
+                {% endif %}
+            </div>
+        </div>
+    {% endif %}
+</div>
+{% endwith %}

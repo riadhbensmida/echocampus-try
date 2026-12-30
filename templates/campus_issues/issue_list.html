@@ -1,32 +1,40 @@
 {% extends "base.html" %}
+{% load ui_display %}
 
 {% block title %}Signalements — EchoCampus{% endblock %}
+{% block page_title %}Signalements{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <h1 class="h4 mb-0">Signalements du campus</h1>
+<div class="ec-page-head mb-4">
+    <div class="min-w-0">
+        <p class="ec-eyebrow mb-1">Campus</p>
+        <h2 class="ec-section-title h3 mb-1">Signalements du campus</h2>
+        <p class="ec-muted mb-0">Consultez, filtrez et suivez les signalements de la communauté universitaire.</p>
+    </div>
     {% if can_create %}
-        <a href="{% url 'campus_issues:create' %}" class="btn btn-primary">Nouveau signalement</a>
+        <a href="{% url 'campus_issues:create' %}" class="btn btn-primary ec-btn-create">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nouveau signalement
+        </a>
     {% endif %}
 </div>
 
-<div class="card shadow-sm mb-4">
+<div class="card mb-4">
     <div class="card-body">
         <form method="get" class="row g-3 align-items-end">
-            <div class="col-md-{% if can_sort_by_priority %}2{% else %}3{% endif %}">
+            <div class="col-12 col-md-6 col-xl-{% if can_sort_by_priority %}3{% else %}4{% endif %}">
                 <label for="{{ filter_form.status.id_for_label }}" class="form-label">{{ filter_form.status.label }}</label>
                 {{ filter_form.status }}
             </div>
-            <div class="col-md-3">
+            <div class="col-12 col-md-6 col-xl-3">
                 <label for="{{ filter_form.category.id_for_label }}" class="form-label">{{ filter_form.category.label }}</label>
                 {{ filter_form.category }}
             </div>
-            <div class="col-md-{% if can_sort_by_priority %}2{% else %}3{% endif %}">
+            <div class="col-12 col-md-6 col-xl-{% if can_sort_by_priority %}2{% else %}3{% endif %}">
                 <label for="{{ filter_form.location.id_for_label }}" class="form-label">{{ filter_form.location.label }}</label>
                 {{ filter_form.location }}
             </div>
             {% if can_sort_by_priority %}
-                <div class="col-md-2">
+                <div class="col-12 col-md-6 col-xl-2">
                     <label for="id_sort" class="form-label">Tri</label>
                     <select name="sort" id="id_sort" class="form-select">
                         <option value="recent" {% if sort_mode != 'priority' %}selected{% endif %}>Plus récents</option>
@@ -34,7 +42,7 @@
                     </select>
                 </div>
             {% endif %}
-            <div class="col-md-3 d-flex gap-2">
+            <div class="col-12 col-xl-2 d-flex gap-2">
                 <button type="submit" class="btn btn-outline-primary flex-grow-1">Filtrer</button>
                 <a href="{% url 'campus_issues:list' %}" class="btn btn-outline-secondary">Réinitialiser</a>
             </div>
@@ -43,60 +51,75 @@
 </div>
 
 {% if page_obj.object_list %}
-    <div class="card shadow-sm">
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th>Titre</th>
-                        <th>Catégorie</th>
-                        <th>Lieu</th>
-                        <th>Gravité</th>
-                        <th>Priorité</th>
-                        <th>Date cible</th>
-                        <th>Statut</th>
-                        <th>Auteur</th>
-                        <th>Créé le</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for issue in page_obj %}
+    <div class="d-none d-lg-block">
+        <div class="card">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
                         <tr>
-                            <td>
-                                <a href="{% url 'campus_issues:detail' issue.pk %}" class="fw-semibold text-decoration-none">
-                                    {{ issue.title }}
-                                </a>
-                            </td>
-                            <td>{{ issue.category.name }}</td>
-                            <td>{{ issue.location }}</td>
-                            <td>
-                                <span class="badge {% if issue.gravity == 4 %}bg-danger{% elif issue.gravity == 3 %}bg-warning text-dark{% elif issue.gravity == 2 %}bg-info text-dark{% else %}bg-secondary{% endif %}">
-                                    {{ issue.gravity }}/4
-                                </span>
-                            </td>
-                            <td>
-                                <span class="badge {{ issue.priority.badge_class }}">
-                                    {{ issue.priority.level_label }} ({{ issue.priority.score }})
-                                </span>
-                            </td>
-                            <td class="text-muted small">{{ issue.priority.target_date|date:"d/m/Y H:i" }}</td>
-                            <td>
-                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
-                                    {{ issue.get_status_display }}
-                                </span>
-                            </td>
-                            <td>{{ issue.author.get_full_name }}</td>
-                            <td class="text-muted small">{{ issue.created_at|date:"d/m/Y H:i" }}</td>
+                            <th>Titre</th>
+                            <th>Catégorie</th>
+                            <th>Lieu</th>
+                            <th>Priorité</th>
+                            <th>Date cible</th>
+                            <th>Statut</th>
+                            <th>Auteur</th>
+                            <th>Créé le</th>
                         </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        {% for issue in page_obj %}
+                            <tr>
+                                <td>
+                                    <a href="{% url 'campus_issues:detail' issue.pk %}" class="fw-semibold text-decoration-none">
+                                        {{ issue.title }}
+                                    </a>
+                                    <div class="ec-muted small mt-1">Gravité {{ issue.gravity }}/4</div>
+                                </td>
+                                <td>{{ issue.category.name }}</td>
+                                <td>{{ issue.location }}</td>
+                                <td>{% include "includes/priority_badge.html" with priority=issue.priority only %}</td>
+                                <td class="small">{{ issue.priority.target_date|date:"d/m/Y H:i" }}</td>
+                                <td>{% include "includes/status_badge.html" with status=issue.status label=issue.get_status_display only %}</td>
+                                <td>{{ issue.author.get_full_name }}</td>
+                                <td class="small">{{ issue.created_at|date:"d/m/Y H:i" }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
+    </div>
+
+    <div class="d-lg-none">
+        <ul class="issue-line-list card">
+            {% for issue in page_obj %}
+                <li class="issue-line issue-line--stack">
+                    <div class="issue-line-main">
+                        <a href="{% url 'campus_issues:detail' issue.pk %}" class="issue-line-title">
+                            <span class="issue-line-ref">#{{ issue.pk }}</span> {{ issue.title }}
+                        </a>
+                        <p class="issue-line-meta mb-0">
+                            <span>{{ issue.category.name }}</span><span aria-hidden="true"> · </span><span>{{ issue.location }}</span><span aria-hidden="true"> · </span><span>{{ issue.author.get_full_name }}</span>
+                        </p>
+                        <p class="issue-line-meta mb-0 mt-1">Gravité {{ issue.gravity }}/4 · Date cible {{ issue.priority.target_date|date:"d/m/Y H:i" }}</p>
+                    </div>
+                    <div class="issue-line-badges">
+                        {% include "includes/priority_badge.html" with priority=issue.priority only %}
+                        {% include "includes/status_badge.html" with status=issue.status label=issue.get_status_display only %}
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
     </div>
     {% include "includes/pagination.html" %}
 {% else %}
-    <div class="bg-white rounded-3 shadow-sm p-4 text-center text-muted">
-        Aucun signalement ne correspond à vos critères.
+    <div class="card">
+        <div class="ec-empty">
+            <span class="ec-empty-icon" aria-hidden="true"><i class="bi bi-search"></i></span>
+            <p class="fw-semibold mb-1">Aucun signalement ne correspond à vos critères.</p>
+            <p class="ec-muted small mb-0">Essayez d'élargir les filtres ou de réinitialiser la recherche.</p>
+        </div>
     </div>
 {% endif %}
 {% endblock %}

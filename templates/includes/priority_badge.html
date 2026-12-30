@@ -1,0 +1,5 @@
+{% load ui_display %}
+<span class="ec-badge ec-badge--{{ priority.level_code|level_tone }}">
+    <i class="bi {{ priority.level_code|level_icon }}" aria-hidden="true"></i>
+    <span>{{ priority.level_label }} · {{ priority.score }}<span class="visually-hidden"> sur 100</span></span>
+</span>
